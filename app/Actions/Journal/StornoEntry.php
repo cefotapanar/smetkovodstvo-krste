@@ -61,6 +61,8 @@ final class StornoEntry
                     'description'     => $description ?: 'Сторно на '.$original->label(),
                     'status'          => JournalEntry::DRAFT,
                     'storno_of_id'    => $original->id,
+                    'source_type'     => $original->source_type,
+                    'source_id'       => $original->source_id,
                     'created_by'      => $user->id,
                 ]);
 
@@ -76,11 +78,26 @@ final class StornoEntry
                         'debit'          => Money::db(-Money::cents($l->debit)),
                         'credit'         => Money::db(-Money::cents($l->credit)),
                         'description'    => $l->description,
+                        'currency'       => $l->currency,
+                        'fc_amount'      => $l->currency ? Money::db(-Money::cents($l->fc_amount)) : null,
+                    ]);
+                }
+
+                // ДДВ: сторното го носи датумот на СТОРНОТО кога тоа е во друг месец —
+                // исправката влегува во периодот на промената (чл. 22 ЗДДВ), не во поднесената пријава.
+                foreach ($original->vat as $v) {
+                    $isti = $when->format('Y-m') === $original->date->format('Y-m');
+                    $storno->vat()->create([
+                        'firm_id' => $v->firm_id, 'line_no' => $v->line_no, 'tax_code_id' => $v->tax_code_id, 'partner_id' => $v->partner_id,
+                        'doc_number' => $v->doc_number, 'doc_date' => $v->doc_date,
+                        'tax_date' => $isti ? substr((string) $v->tax_date, 0, 10) : $when->toDateString(),
+                        'base' => Money::db(-Money::cents($v->base)), 'vat' => Money::db(-Money::cents($v->vat)), 'description' => $v->description,
                     ]);
                 }
 
                 $posted = $this->post->run($storno, $user, isStorno: true);
                 $this->openItems->afterStorno($original, $posted, $user);
+                \App\Moduli\Izvori::afterStorno($original);
 
                 return $posted;
             }, SaveEntry::ATTEMPTS);

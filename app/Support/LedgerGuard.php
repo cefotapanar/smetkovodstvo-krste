@@ -25,6 +25,7 @@ final class LedgerGuard
     public const NAMES = [
         'ledger_entries_no_update', 'ledger_entries_no_delete',
         'ledger_lines_no_insert', 'ledger_lines_no_update', 'ledger_lines_no_delete',
+        'ledger_vat_no_insert', 'ledger_vat_no_update', 'ledger_vat_no_delete',
     ];
 
     public static function install(): void
@@ -32,6 +33,10 @@ final class LedgerGuard
         self::uninstall();
 
         foreach (self::statements() as $name => $sql) {
+            // Првата миграција ги става пред да постои `vat_entries` — последната ги става сите.
+            if (str_contains($name, '_vat_') && ! \Illuminate\Support\Facades\Schema::hasTable('vat_entries')) {
+                continue;
+            }
             try {
                 DB::unprepared($sql);
             } catch (\Throwable $e) {
@@ -92,6 +97,9 @@ final class LedgerGuard
                 'ledger_lines_no_insert'   => $t('ledger_lines_no_insert', 'INSERT', 'journal_lines', sprintf($posted, 'NEW.journal_entry_id'), $l),
                 'ledger_lines_no_update'   => $t('ledger_lines_no_update', 'UPDATE', 'journal_lines', sprintf($posted, 'OLD.journal_entry_id').' OR '.sprintf($posted, 'NEW.journal_entry_id'), $l),
                 'ledger_lines_no_delete'   => $t('ledger_lines_no_delete', 'DELETE', 'journal_lines', sprintf($posted, 'OLD.journal_entry_id'), $l),
+                'ledger_vat_no_insert' => $t('ledger_vat_no_insert', 'INSERT', 'vat_entries', sprintf($posted, 'NEW.journal_entry_id'), $l),
+                'ledger_vat_no_update' => $t('ledger_vat_no_update', 'UPDATE', 'vat_entries', sprintf($posted, 'OLD.journal_entry_id'), $l),
+                'ledger_vat_no_delete' => $t('ledger_vat_no_delete', 'DELETE', 'vat_entries', sprintf($posted, 'OLD.journal_entry_id'), $l),
             ];
         }
 
@@ -107,6 +115,9 @@ final class LedgerGuard
             'ledger_lines_no_insert'   => $t('ledger_lines_no_insert', 'INSERT', 'journal_lines', sprintf($posted, 'NEW.journal_entry_id'), $l),
             'ledger_lines_no_update'   => $t('ledger_lines_no_update', 'UPDATE', 'journal_lines', sprintf($posted, 'OLD.journal_entry_id').' OR '.sprintf($posted, 'NEW.journal_entry_id'), $l),
             'ledger_lines_no_delete'   => $t('ledger_lines_no_delete', 'DELETE', 'journal_lines', sprintf($posted, 'OLD.journal_entry_id'), $l),
+            'ledger_vat_no_insert' => $t('ledger_vat_no_insert', 'INSERT', 'vat_entries', sprintf($posted, 'NEW.journal_entry_id'), $l),
+            'ledger_vat_no_update' => $t('ledger_vat_no_update', 'UPDATE', 'vat_entries', sprintf($posted, 'OLD.journal_entry_id'), $l),
+            'ledger_vat_no_delete' => $t('ledger_vat_no_delete', 'DELETE', 'vat_entries', sprintf($posted, 'OLD.journal_entry_id'), $l),
         ];
     }
 }

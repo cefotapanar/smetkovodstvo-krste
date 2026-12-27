@@ -8,6 +8,7 @@ use App\Actions\System\SchemaStatus;
 use App\Http\Requests\System\FirmRequest;
 use App\Http\Requests\System\RoleRequest;
 use App\Http\Requests\System\UserRequest;
+use App\Models\AuditLog;
 use App\Models\Firm;
 use App\Models\Role;
 use App\Models\User;
@@ -63,6 +64,29 @@ class SystemController extends ApiController
         return response()->json(['message' => $schema->resume()]);
     }
 
+    // ── Бекап ───────────────────────────────────────────────────────────────
+
+    public function backup(\App\Actions\System\DatabaseBackup $b): \Symfony\Component\HttpFoundation\StreamedResponse
+    {
+        AuditLog::note('бекап', 'system');
+
+        return $b->download();
+    }
+
+    /** SQL бекапот ги нема датотеките — апликацијата ги огледува новите покрај него. */
+    public function attachments(\Illuminate\Http\Request $r): JsonResponse
+    {
+        return response()->json(['data' => \App\Models\Attachment::where('id', '>', (int) $r->query('after', 0))->orderBy('id')->limit(1000)->get()
+            ->map(fn ($a) => ['id' => $a->id, 'firm_id' => $a->firm_id, 'owner_type' => $a->owner_type, 'owner_id' => $a->owner_id, 'name' => $a->name, 'size' => $a->size, 'sha256' => $a->sha256])->all()]);
+    }
+
+    public function attachment(int $id): \Symfony\Component\HttpFoundation\StreamedResponse
+    {
+        $a = \App\Models\Attachment::findOrFail($id);
+
+        return \Illuminate\Support\Facades\Storage::disk('local')->download($a->path, $a->name);
+    }
+
     // ── Фирми ───────────────────────────────────────────────────────────────
 
     public function firms(): JsonResponse
@@ -74,12 +98,18 @@ class SystemController extends ApiController
 
     public function storeFirm(FirmRequest $request, SaveFirm $save): JsonResponse
     {
-        return response()->json(['firm' => $this->firmData($save->run($request->validated()))], 201);
+        $f = $save->run($request->validated());
+        AuditLog::note('внес', 'firms', $f->id, $f->name);
+
+        return response()->json(['firm' => $this->firmData($f)], 201);
     }
 
     public function updateFirm(FirmRequest $request, Firm $firm, SaveFirm $save): JsonResponse
     {
-        return response()->json(['firm' => $this->firmData($save->run($request->validated(), $firm))]);
+        $f = $save->run($request->validated(), $firm);
+        AuditLog::note('измена', 'firms', $f->id, $f->name);
+
+        return response()->json(['firm' => $this->firmData($f)]);
     }
 
     // ── Улоги ───────────────────────────────────────────────────────────────
@@ -100,6 +130,8 @@ class SystemController extends ApiController
             'permissions' => array_values(array_unique($request->validated('permissions') ?? [])),
         ]);
 
+        AuditLog::note('внес', 'roles', $role->id, $role->name);
+
         return response()->json(['role' => $this->roleData($role)], 201);
     }
 
@@ -111,6 +143,7 @@ class SystemController extends ApiController
             $role->permissions = array_values(array_unique($request->validated('permissions') ?? []));
         }
         $role->save();
+        AuditLog::note('измена', 'roles', $role->id, $role->name);
 
         return response()->json(['role' => $this->roleData($role)]);
     }
@@ -126,12 +159,18 @@ class SystemController extends ApiController
 
     public function storeUser(UserRequest $request, SaveUser $save): JsonResponse
     {
-        return response()->json(['user' => $this->userData($save->run($request->validated())->load('firms'))], 201);
+        $u = $save->run($request->validated())->load('firms');
+        AuditLog::note('внес', 'users', $u->id, $u->name);
+
+        return response()->json(['user' => $this->userData($u)], 201);
     }
 
     public function updateUser(UserRequest $request, User $user, SaveUser $save): JsonResponse
     {
-        return response()->json(['user' => $this->userData($save->run($request->validated(), $user)->load('firms'))]);
+        $u = $save->run($request->validated(), $user)->load('firms');
+        AuditLog::note('измена', 'users', $u->id, $u->name);
+
+        return response()->json(['user' => $this->userData($u)]);
     }
 
     /** Одземање пристап на еден уред (останатите уреди на корисникот работат). */

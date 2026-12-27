@@ -1,0 +1,127 @@
+<?php
+
+namespace App\Moduli;
+
+use App\Exceptions\DocumentLocked;
+use App\Models\Document;
+use App\Models\Firm;
+use App\Models\JournalEntry;
+use App\Models\User;
+use App\Support\Money;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/** Документи: запис, книжење, игнорирање. Ист пат за рачен внес и за Сандачето. */
+final class Dokumenti
+{
+    private const RED = ['code', 'description', 'account_id', 'partner_id', 'cost_center_id', 'tax_code_id', 'side', 'stock', 'match_line_id'];
+
+    private const PARI = ['base', 'vat', 'cost', 'shelf', 'shelf_vat'];
+
+    public static function save(Firm $firm, User $user, array $data, ?Document $d = null): Document
+    {
+        if ($d && ! in_array($d->status, ['new', 'checked'], true)) {
+            throw new DocumentLocked($d->status === 'posted'
+                ? 'Документот е прокнижен — прво сторнирај го налогот.' : 'Документот е повлечен или игнориран.');
+        }
+
+        return DB::transaction(function () use ($firm, $user, $data, $d) {
+            $d?->refresh();
+            $d ??= new Document(['firm_id' => $firm->id, 'created_by' => $user->id, 'status' => 'new']);
+            foreach (['kind', 'number', 'date', 'tax_date', 'due_date', 'partner_id', 'currency', 'rate', 'description', 'data',
+                'source', 'external_id', 'version', 'content_hash', 'partner_data'] as $k) {
+                if (array_key_exists($k, $data)) {
+                    $d->{$k} = $data[$k];
+                }
+            }
+            $d->currency = $d->currency ?: 'MKD';
+            $d->rate = $d->currency === 'MKD' ? 1 : ($d->rate ?: 1);
+            if ($d->currency !== 'MKD' && (float) $d->rate == 1.0) {
+                $d->rate = Kursevi::za($d->currency, substr((string) ($d->tax_date ?: $d->date), 0, 10))
+                    ?? throw ValidationException::withMessages(['rate' => "Нема курс за {$d->currency} на {$d->date} — внеси го или повлечи курсна листа."]);
+            }
+            // Изменет по проверката → пак чека проверка.
+            $d->status = 'new';
+            $d->checked_by = $d->checked_at = null;
+            $d->total = 0;
+            $d->save();
+
+            if (array_key_exists('rows', $data)) {
+                $d->rows()->delete();
+                $rows = $data['rows'] ?? [];
+                ksort($rows);
+                $no = 0;
+                foreach ($rows as $r) {
+                    $d->rows()->create(['row_no' => ++$no]
+                        + array_map(fn ($k) => $k === '' ? null : $k, array_intersect_key($r, array_flip(self::RED)))
+                        + array_map(fn ($v) => Money::db(Money::cents($v)), array_intersect_key($r, array_flip(self::PARI))));
+                }
+                $d->unsetRelation('rows');
+            }
+
+            $d->total = self::vkupno($d);
+            $d->save();
+
+            return $d;
+        }, 3);
+    }
+
+    private static function vkupno(Document $d): string
+    {
+        $polinja = match (Vidovi::grupa($d->kind)) {
+            'zaliha'    => $d->kind === 'retail_day' ? ['base', 'vat'] : ($d->kind === 'price_change' ? ['shelf'] : ['cost']),
+            'presmetki' => ['base'],
+            default     => ['base', 'vat'],
+        };
+        $c = 0;
+        foreach ($d->rows as $r) {
+            if ($d->rows->first()->side && $r->side === 'P') {
+                continue;       // компензација: износот е едната страна
+            }
+            foreach ($polinja as $p) {
+                $c += Money::cents($r->{$p});
+            }
+        }
+
+        return Money::db($c);
+    }
+
+    public static function post(Document $d, User $user): JournalEntry
+    {
+        return DB::transaction(function () use ($d, $user) {
+            // Бројачот на фирмата секогаш ПРВ — инаку две истовремени книжења се заклучуваат меѓусебно.
+            \App\Actions\Ledger\Counters::lock(Firm::findOrFail($d->firm_id), 'chain');
+            $d = Document::whereKey($d->id)->lockForUpdate()->firstOrFail();
+            if ($d->status === 'posted') {
+                throw new DocumentLocked('Документот е веќе прокнижен.');
+            }
+            if (in_array($d->status, ['withdrawn', 'ignored'], true)) {
+                throw new DocumentLocked('Документот е повлечен или игнориран — не се книжи.');
+            }
+            $k = Kontiranje::za($d);
+            if ($k['lines'] === []) {
+                throw ValidationException::withMessages(['rows' => 'Документот нема износи за книжење.']);
+            }
+            $firm = Firm::findOrFail($d->firm_id);
+            $opis = trim(Vidovi::label($d->kind).' '.$d->number.($d->partner ? ' — '.$d->partner->name : '').($d->description ? ' · '.$d->description : ''));
+            $e = Knizi::nalog($firm, $user, Vidovi::SITE[$d->kind][2], substr((string) $d->date, 0, 10), $opis, $k['lines'], $k['vat'], 'document', $d->id);
+            $d->update(['status' => 'posted', 'journal_entry_id' => $e->id]);
+
+            return $e;
+        }, 3);
+    }
+
+    /** Ист број од ист партнер — најчестата причина за двојно книжена фактура. */
+    public static function dvojnik(Firm $firm, string $kind, ?string $number, ?int $partnerId, ?int $bez = null): ?Document
+    {
+        if (! $number || ! in_array(Vidovi::grupa($kind), ['prodazba', 'nabavka'], true)) {
+            return null;
+        }
+
+        return Document::where('firm_id', $firm->id)->where('number', $number)
+            ->whereIn('kind', Vidovi::vo(Vidovi::grupa($kind)))
+            ->when(Vidovi::grupa($kind) === 'nabavka', fn ($q) => $q->where('partner_id', $partnerId))
+            ->whereNotIn('status', ['withdrawn', 'ignored'])
+            ->when($bez, fn ($q) => $q->where('id', '!=', $bez))->first();
+    }
+}

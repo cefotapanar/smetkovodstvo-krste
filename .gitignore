@@ -22,3 +22,14 @@ Homestead.yaml
 Thumbs.db
 # /vendor НЕ е игнориран намерно — деплојот на Plesk е „pull & run“, без Composer
 # (истото правило како кај ЕРП-от). Затоа и bootstrap/cache/packages.php е во git.
+
+# Пакетите одат на серверот, не во git (види lokalna-app/build.py)
+/lokalna-app/paket/
+/lokalna-app/build/
+/lokalna-app/dist/
+/lokalna-app/logs/
+/lokalna-app/chernovi/
+/lokalna-app/config.ini
+__pycache__/
+/storage/paketi/
+/lokalna-app/koloni.json

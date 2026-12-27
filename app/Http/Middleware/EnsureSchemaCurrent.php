@@ -26,7 +26,7 @@ class EnsureSchemaCurrent
      * login/logout — инаку додека базата заостанува апликацијата не би можела
      * ниту да се најави за да ЧИТА, а администраторот да ја пушти миграцијата.
      */
-    private const ALWAYS_ALLOW = ['api/v1/login', 'api/v1/logout', 'login', 'logout'];
+    private const ALWAYS_ALLOW = ['api/v1/login', 'api/v1/logout', 'login', 'logout', 'projekt/migriraj', 'api/v1/paketi/*'];
 
     public function handle(Request $request, Closure $next): Response
     {
@@ -58,7 +58,7 @@ class EnsureSchemaCurrent
         // Веб-формата (работната табла) добива обична порака, не JSON.
         $response = $request->expectsJson()
             ? response()->json(['error' => 'schema_outdated', 'message' => $message, 'pending' => count($pending)], 503)
-            : response($message.' Администраторот треба да ги пушти миграциите (sistem.php).', 503)->header('Content-Type', 'text/plain; charset=utf-8');
+            : response($message.' Главниот администратор треба да притисне „Мигрирај“ на почетната страница.', 503)->header('Content-Type', 'text/plain; charset=utf-8');
 
         return $response->header('Retry-After', '60');
     }

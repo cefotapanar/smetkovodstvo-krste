@@ -7,6 +7,7 @@ use App\Actions\Journal\SaveEntry;
 use App\Actions\Journal\StornoEntry;
 use App\Exceptions\DocumentLocked;
 use App\Http\Requests\Ledger\JournalEntryRequest;
+use App\Models\AuditLog;
 use App\Models\Firm;
 use App\Models\JournalEntry;
 use App\Support\Money;
@@ -60,7 +61,12 @@ class JournalController extends ApiController
 
     public function update(JournalEntryRequest $request, int $id, SaveEntry $save): JsonResponse
     {
-        $e = $save->run(Firm::current(), $request->user(), $request->validated(), $this->find($id));
+        $e = $this->find($id);
+        // Двајца на ист нацрт: вториот не смее тивко да ги прегази ставките на првиот.
+        if ($request->filled('updated_at') && $request->input('updated_at') !== $e->updated_at?->toIso8601String()) {
+            return response()->json(['error' => 'stale', 'message' => 'Налогот во меѓувреме го сменил некој друг. Затвори и отвори го пак.'], 409);
+        }
+        $e = $save->run(Firm::current(), $request->user(), $request->validated(), $e);
 
         return response()->json(['entry' => $this->full($e)]);
     }
@@ -72,14 +78,19 @@ class JournalController extends ApiController
             throw new DocumentLocked('Прокнижен налог не се брише — само сторно.');
         }
 
+        $ime = trim('нацрт од '.substr((string) $e->date, 0, 10).' — '.$e->description, ' —');
         DB::transaction(fn () => $e->delete());
+        AuditLog::note('бришење', 'journal', $id, $ime);
 
         return response()->json(['message' => 'Нацртот е избришан.']);
     }
 
     public function post(Request $request, int $id, PostEntry $post): JsonResponse
     {
-        return response()->json(['entry' => $this->full($post->run($this->find($id), $request->user()))]);
+        $e = $post->run($this->find($id), $request->user());
+        AuditLog::note('post', 'journal', $e->id, $e->label());
+
+        return response()->json(['entry' => $this->full($e)]);
     }
 
     public function storno(Request $request, int $id, StornoEntry $storno): JsonResponse
@@ -90,6 +101,7 @@ class JournalController extends ApiController
         ], [], ['date' => 'датум', 'description' => 'опис']);
 
         $e = $storno->run($this->find($id), $request->user(), $data['date'] ?? null, $data['description'] ?? null);
+        AuditLog::note('storno', 'journal', $id, $this->find($id)->label().' → '.$e->label());
 
         return response()->json(['entry' => $this->full($e)], 201);
     }
@@ -121,6 +133,7 @@ class JournalController extends ApiController
             'total_debit'    => Money::out($debit),
             'total_credit'   => Money::out($credit),
             'balanced'       => $debit === $credit,
+            'updated_at'     => $e->updated_at?->toIso8601String(),
         ];
     }
 
@@ -145,9 +158,14 @@ class JournalController extends ApiController
                 'debit'       => Money::out(Money::cents($l->debit)),
                 'credit'      => Money::out(Money::cents($l->credit)),
                 'description' => $l->description,
+                'currency'    => $l->currency,
+                'fc_amount'   => $l->fc_amount === null ? null : (float) $l->fc_amount,
             ];
         })->all();
 
-        return $this->head($e, $d, $c) + ['lines' => $lines];
+        $e->loadMissing('vat.taxCode');
+
+        return $this->head($e, $d, $c) + ['lines' => $lines, 'source' => $e->source_type ? ['type' => $e->source_type, 'id' => $e->source_id, 'label' => \App\Moduli\Izvori::label($e->source_type)] : null,
+            'vat' => $e->vat->map(fn ($v) => ['tax_code_id' => $v->tax_code_id, 'partner_id' => $v->partner_id, 'doc_number' => $v->doc_number, 'doc_date' => $v->doc_date ? substr((string) $v->doc_date, 0, 10) : null, 'tax_code' => $v->taxCode->code, 'name' => $v->taxCode->name, 'tax_date' => substr((string) $v->tax_date, 0, 10), 'base' => (float) $v->base, 'vat' => (float) $v->vat])->all()];
     }
 }

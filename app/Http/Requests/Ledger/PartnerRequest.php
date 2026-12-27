@@ -25,6 +25,14 @@ class PartnerRequest extends FormRequest
             'city'      => ['nullable', 'string', 'max:100'],
             'country'   => ['nullable', 'string', 'size:2', 'alpha'],
             'is_active' => ['nullable', 'boolean'],
+            'email'     => ['nullable', 'email', 'max:150'],
+            'phone'     => ['nullable', 'string', 'max:60'],
+            'contact'   => ['nullable', 'string', 'max:255'],
+            'payment_days' => ['nullable', 'integer', 'between:0,365'],
+            'is_person' => ['nullable', 'boolean'],
+            'is_related' => ['nullable', 'boolean'],
+            'accounts'  => ['nullable', 'array', 'max:20'],
+            'accounts.*' => ['string', 'max:34'],
         ];
     }
 
@@ -35,6 +43,6 @@ class PartnerRequest extends FormRequest
 
     public function attributes(): array
     {
-        return ['name' => 'име', 'tax_id' => 'ЕДБ', 'address' => 'адреса', 'city' => 'град', 'country' => 'земја', 'is_active' => 'активен'];
+        return ['name' => 'име', 'tax_id' => 'ЕДБ', 'address' => 'адреса', 'city' => 'град', 'country' => 'земја', 'is_active' => 'активен', 'email' => 'е-пошта', 'phone' => 'телефон', 'payment_days' => 'рок на плаќање'];
     }
 }

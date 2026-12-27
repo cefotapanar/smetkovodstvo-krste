@@ -11,6 +11,7 @@ class JournalLine extends Model
     protected $fillable = [
         'journal_entry_id', 'line_no', 'account_id', 'partner_id', 'cost_center_id',
         'doc_number', 'doc_date', 'due_date', 'debit', 'credit', 'description',
+        'currency', 'fc_amount',
     ];
 
     protected $casts = ['doc_date' => 'date', 'due_date' => 'date'];

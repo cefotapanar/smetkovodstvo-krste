@@ -99,6 +99,7 @@
   <div class="top-in">
     <span class="brand">Сметководство КРСТЕ<small>работна табла на проектот</small></span>
     <span class="temp">привремена страница — се брише по завршувањето</span>
+    @if ($programa['verzija'])<a class="btn small ok" href="{{ route('programa') }}">⬇ Програма за Windows {{ $programa['verzija'] }}</a>@endif
     <a class="btn small jump" href="#odluki">Прашања и одлуки ↓</a>
     <span class="who">
       {{ $user->name }}@if ($mySide) · {{ \App\Projekt\ProjectItem::SIDES[$mySide] }}@endif
@@ -125,6 +126,15 @@
     @endif
     @if ($errors->any())
       <div class="errors">{{ $errors->first() }}</div>
+    @endif
+
+    @if ($programa['cekaat'])
+      <div class="errors">
+        <b>Базата чека {{ $programa['cekaat'] }} {{ $programa['cekaat'] === 1 ? 'измена' : 'измени' }}.</b> Додека не се извршат, во програмата не може да се запишува.
+        @if ($user->isSuper())
+          <form method="post" action="{{ route('migriraj') }}" style="margin-top:8px" onsubmit="this.querySelector('button').disabled=true">@csrf<button class="btn small" type="submit">Мигрирај</button></form>
+        @endif
+      </div>
     @endif
 
     <details class="box" @if ($errors->has('title')) open @endif>

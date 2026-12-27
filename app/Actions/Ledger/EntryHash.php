@@ -22,6 +22,10 @@ final class EntryHash
     {
         $entry->loadMissing('type', 'lines.account');
 
+        // Полиња додадени подоцна (ДДВ, девизен износ) влегуваат САМО кога ги има:
+        // така хешот на налог без нив останува ист како по првата верзија.
+        $entry->loadMissing('vat.taxCode');
+
         $payload = [
             'v'           => 1,
             'firm'        => $entry->firm_id,
@@ -44,8 +48,17 @@ final class EntryHash
                 Money::cents($l->debit),
                 Money::cents($l->credit),
                 (string) $l->description,
+                ...($l->currency ? [$l->currency, Money::cents($l->fc_amount)] : []),
             ])->values()->all(),
         ];
+
+        if ($entry->vat->isNotEmpty()) {
+            $payload['vat'] = $entry->vat->map(fn ($v) => [
+                (int) $v->line_no, $v->taxCode->code, $v->partner_id, (string) $v->doc_number,
+                $v->doc_date ? substr((string) $v->doc_date, 0, 10) : null, substr((string) $v->tax_date, 0, 10),
+                Money::cents($v->base), Money::cents($v->vat),
+            ])->values()->all();
+        }
 
         return hash('sha256', ($prevHash ?? '').'|'.json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     }

@@ -34,6 +34,11 @@ final class PostEntry
 
             EntryRules::assertPostable($e, $isStorno);
 
+            // ДДВ запис не смее да влезе во период чија пријава е веќе поднесена.
+            foreach ($e->vat()->distinct()->pluck('tax_date') as $den) {
+                \App\Moduli\Ddv::proveriOtvoren($firm, substr((string) $den, 0, 10));
+            }
+
             $e->number = Counters::next($firm, 'num:'.$e->year.':'.$e->journal_type_id);
             $e->posting_seq = Counters::next($firm, 'seq:'.$e->year);
             $e->chain_seq = (int) $chain->last_value + 1;

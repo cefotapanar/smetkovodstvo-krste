@@ -9,12 +9,13 @@ class Partner extends Model
 {
     use BelongsToFirm;
 
-    protected $fillable = ['firm_id', 'name', 'tax_id', 'address', 'city', 'country', 'erp_customer_id', 'is_active'];
+    protected $fillable = ['firm_id', 'name', 'tax_id', 'address', 'city', 'country', 'erp_customer_id', 'is_active',
+        'email', 'phone', 'contact', 'payment_days', 'is_person', 'is_related'];
 
-    protected $casts = ['is_active' => 'boolean'];
+    protected $casts = ['is_active' => 'boolean', 'is_person' => 'boolean', 'is_related' => 'boolean'];
 
     public function isUsed(): bool
     {
-        return JournalLine::where('partner_id', $this->id)->exists();
+        return JournalLine::where('partner_id', $this->id)->exists() || Document::where('partner_id', $this->id)->exists();
     }
 }

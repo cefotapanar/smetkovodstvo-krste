@@ -95,6 +95,7 @@ class ProjektController extends Controller
             'isNew'     => $isNew,
             'planHtml'  => $planHtml,
             'toc'       => $toc,
+            'programa'  => \App\Http\Controllers\ProgramaController::sostojba(),
             'users'     => $user->isSuper() ? User::orderBy('name')->get() : collect(),
             'canDecide' => fn (ProjectItem $i) => self::canDecide($user, $i),
         ]);

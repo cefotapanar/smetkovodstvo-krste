@@ -5,11 +5,10 @@
 
 - План и фази: [../SMETKOVODSTVO-PLAN.md](../SMETKOVODSTVO-PLAN.md)
 - Код на серверот: `routes/api.php`, `app/Http/Controllers/Api/`
-- Код на клиентот: `lokalna-app/` (фаза 3)
+- Код на клиентот: `lokalna-app/`
 
-Состојба: **фаза 2** — јадро: контен план, партнери, налози (книжење, сторно),
-периоди, отворени ставки, бруто биланс, картички, дневник, главна книга.
-Сервер 0.2.0
+Состојба: **сите модули** (сервер 0.9.0, апликација 1.0.0). Јадрото е во §3.1–3.8,
+модулите во §3.9–3.15, приемот од ЕРП-от е посебен договор: [KONEKTOR.md](KONEKTOR.md).
 
 ---
 
@@ -32,7 +31,7 @@
 | Основна адреса | `https://smetkovodstvo.krste.mk/api/v1/` (локално `http://127.0.0.1:8010/api/v1/`) |
 | Формат | JSON, `snake_case`, датуми `YYYY-MM-DD`, пари како број со 2 децимали |
 | Најава | `Authorization: Bearer <токен>` (Sanctum, без истек; одземање рачно) |
-| Верзија на апликацијата | `X-App-Version: 0.1.0` — постара од `local_app_min` добива 426 |
+| Верзија на апликацијата | `X-App-Version: 1.0.0` — постара од `local_app_min` добива 426 |
 | Фирма | `X-Firm: <id>` — за сите рути означени со 🏢 |
 | Секогаш | `Accept: application/json` |
 
@@ -49,7 +48,8 @@
 | 403 | `firm_forbidden` | корисникот нема пристап до таа фирма (или фирмата не постои — не се кажува што од двете) |
 | 403 | `inactive` | корисникот е деактивиран |
 | 404 | `not_found` | записот не постои |
-| 409 | `locked` | прокнижен налог (бришење, измена, повторно книжење), втор сторно |
+| 409 | `locked` | прокнижен налог или документ (бришење, измена, повторно книжење), втор сторно |
+| 409 | `stale` | некој друг го сменил записот откако е отворен (пратен `updated_at` ≠ сегашниот) |
 | 422 | `validation` | + `errors: {поле: [пораки]}`. Правилата на книжењето (Д ≠ П, заклучен период, конто без партнер…) се исто 422, клучот е `lines.N.поле`, `lines` или `date` |
 | 429 | — | повеќе од 10 обиди за најава во минута |
 | 426 | `client_outdated` | + `need`, `have`, `latest` |
@@ -171,7 +171,8 @@
 #### Видови налози — `GET journal-types` (`journal`)
 
 `[{ "id", "code": "ИФ", "name": "Излезни фактури", "is_opening": false }]` —
-ПС (почетна состојба, `is_opening`), ИФ, ВФ, ИЗ, БЛ, КЛ, ОС, ПЛ, РН (рачен), ЗТ (затворање).
+ПС (почетна состојба, `is_opening`), ИФ, ВФ, ИЗ (изводи), БЛ (благајна), КЛ (калкулации), МП (дневен пазар), КП (компензации),
+КР (курсни разлики, камати), ОС (основни средства), ПЛ (плати), ДД (ДДВ пријава), РН (рачен), ЗТ (затворање).
 
 ### 3.5 Налози за книжење 🏢 (`journal`)
 
@@ -248,6 +249,97 @@
 | `GET cards/account/{id}?from=&to=&partner_id=` | `cards` | `{ account, opening: {debit, credit, balance}, lines: [{ entry_id, label, posting_seq, date, doc_number, partner, description, debit, credit, balance }], totals }`. За синтетика ги опфаќа и подконтата. |
 | `GET cards/partner/{id}?from=&to=&account_id=` | `cards` | истото по партнер; секој ред носи и `account` |
 
+### 3.9 Ресурси — еден облик за сите модули 🏢
+
+`/api/v1/r/<клуч>`; дозволата е по ресурс, за запишување `<дозвола>.write`.
+
+| Рута | Што |
+|---|---|
+| `GET r/<клуч>?q=&from=&to=&status=&page=&per_page=` | `{ data, meta: {page, per_page, total, count, last_page}, filters }` — `filters` ги носи изборите за формата (видови, сметки, шифри…) |
+| `GET r/<клуч>/{id}` | `{ data }` — цел запис со ставки и `updated_at` |
+| `POST r/<клуч>` | нов запис → 201 `{ message, data }` |
+| `PUT r/<клуч>/{id}` | измена; со `updated_at` од отворањето → 409 `stale` ако во меѓувреме е сменет |
+| `DELETE r/<клуч>/{id}` | бришење; прокнижено → 409 `locked` |
+| `POST r/<клуч>/{id}/<дејство>` | дејство врз запис |
+| `POST r/<клуч>/-/<дејство>` | дејство без запис (повеќе одеднаш, увоз) |
+
+| Клуч | Дозвола | Дејства врз запис | Дејства без запис |
+|---|---|---|---|
+| `invoices-out` | `invoices` | `preview` · `post` · `check` · `ignore` · `restore` | `preview` · `post` |
+| `invoices-in` | `invoices` | исто | исто |
+| `stock-docs` | `stock_docs` | исто | исто |
+| `settlements` | `settlements` | исто | исто |
+| `inbox` | `inbox` | исто (сите видови што чекаат) | исто |
+| `bank-accounts` | `bank` | — | — |
+| `bank-statements` | `bank` | `preview` · `post` | `import` (MT940) |
+| `bank-rules` | `bank` | — | — |
+| `cash-desks` | `cash` | — | — |
+| `cash-vouchers` | `cash` | — | `preview-day` · `post-day` |
+| `rates` | `bank` | — | `fetch` (НБРСМ) |
+| `payment-orders` | `payment_orders` | `sent` · `unsent` | `preview-open` · `from-open` · `from-payroll` · `from-vat` · `preview-export` |
+| `fixed-assets` · `small-inventory` | `fixed_assets` | `dispose` | — |
+| `depreciation-runs` | `fixed_assets` | `preview` · `post` | — |
+| `employees` | `payroll` | — | — |
+| `payrolls` | `payroll` | `preview` · `post` · `preview-mpin` | — |
+| `parameters` | `setup` | `confirm` | — |
+| `tax-codes` | `setup` | — | — |
+| `posting-accounts` | `setup` | — | `preview-list` · `set` |
+| `filings` | `vat` | — | — |
+| `audit` | `audit` | — | — |
+
+- **`preview`** = точно налогот што ќе се книжи: `{ lines, vat, total_debit, total_credit, balanced }`.
+  Не запишува; `post` ја вика истата класа, па не може да се разликуваат.
+- Дејство што почнува со `preview` не се запишува во дневникот на дејства; сите други да.
+- `post` без запис: `{ ids: […] }` → `{ message, posted, errors: [{id, label, message}] }`.
+- **Документ** (фактури, материјално, пресметки): `kind`, `number`, `date`, `tax_date`, `due_date`, `partner_id`,
+  `currency`, `rate`, `description`, `data`, `rows: [{ code, description, account_id, partner_id, cost_center_id,
+  tax_code_id, side, stock, base, vat, cost, shelf, shelf_vat, match_line_id }]`. Видовите и `code` по вид се во
+  `filters.kinds` и во [KONEKTOR.md](KONEKTOR.md).
+
+### 3.10 Почетна и избирачи 🏢
+
+`GET home` (бројки, рокови, што чека — по дозволите), `GET lookup/accounts|partners|cost-centers`,
+`GET lookup/open-items?partner_id=*&account_id=`, `GET confirmations` (`setup`; сè што програмата претпоставила).
+
+### 3.11 Извештаи 🏢
+
+`GET izvestai` — каталог по дозволите на корисникот. `GET izvestai/{клуч}?format=json|html|xlsx&…` — ист опис за
+екран, печат и Excel: `{ title, subtitle, sections: [{ title, text, columns: [{key, text, type}], rows, totals }], notes }`.
+`type`: `text`, `date`, `money`, `int`, `pct`, `rate`, `right`; ред со `_b` е задебелен.
+
+Клучеви: `bruto`, `dnevnik`, `glavna`, `karticka-konto`, `karticka-partner`, `mesta`, `rezultat`, `nalog` · `starosna`,
+`otvoreni`, `ios`, `opomena`, `kamata`, `dokument` · `kif`, `kuf`, `ddv04`, `clen32a` · `blagajna`, `uplatnica`, `izvod`,
+`banka-promet`, `nalozi`, `kursna`, `kursni-razliki` · `sredstva`, `amortizacija`, `sredstva-popis`, `siten`, `sredstvo` ·
+`plata`, `listici`, `plata-isplata`, `plata-godina` · `bs`, `bu`, `de`, `spd`, `beleski`, `db`, `dbvp`, `akontacija`.
+
+### 3.12 Обрасци, ДДВ, затворање 🏢
+
+| Рута | Дозвола | Што |
+|---|---|---|
+| `GET forms/{ddv04\|bs\|bu\|de\|db\|dbvp}?year=\|period=` | `vat` / `closing` | полиња `{ field, label, value, previous, source, note }` + `checks` |
+| `PUT forms/{образец}` | `.write` | `{ year/period, field, value, note }`; `value: null` = назад од книгите |
+| `POST forms/{образец}/file` | `closing.write` | означи поднесен (се чува верзија) |
+| `GET vat/periods?year=` · `POST vat/submit` | `vat` | периоди; `{ period, note }` ја запишува пријавата и го книжи периодот |
+| `GET closing/month?year=&month=` · `POST closing/month/step` | `closing` | проверки; рачно штиклирање |
+| `GET closing/year?year=` · `POST closing/year/{closing_tax\|closing\|opening\|transfer}` | `closing` | `{ year, preview }` — чекори по ред |
+| `POST exchange-differences` | `bank` | `{ date, preview }` курсни разлики |
+
+### 3.13 Прилози 🏢
+
+`GET attachments?owner_type=&owner_id=`, `POST attachments?owner_type=&owner_id=&name=` (телото е датотеката, до 15 MB),
+`GET attachments/{id}`, `DELETE attachments/{id}`. Дозволата е онаа на записот.
+
+### 3.14 Ажурирање на апликацијата
+
+`GET app/update` → `{ available, version, date, size, sha256, notes, local_app, local_app_min }`, `GET app/package` → zip. Објава (само `build.py`, со клуч
+`PAKETI_KLUC` во заглавие): `paketi/smetkovodstvo` — `GET /`, `POST pochni`, `POST del` (по 1 MB), `POST zavrshi`.
+Се нуди само пакет што НЕ е понов од `local_app` — затоа пакетот смее да се качи пред кодот.
+
+### 3.15 Систем — бекап (само главен администратор)
+
+`GET system/backup/download` (SQL), `GET system/attachments?after=<ид>` и `GET system/attachments/{id}` — SQL бекапот ги
+нема прилозите, апликацијата ги огледува новите покрај него.
+
 ---
 
 ## 4. Каталог на дозволи
@@ -258,11 +350,20 @@
 | | `inbox` | Сандаче (документи од ЕРП) | |
 | | `accounts` | Контен план | |
 | | `partners` | Партнери | |
+| Документи | `invoices` | Излезни и влезни фактури | |
+| | `stock_docs` | Материјално и дневен пазар | |
+| | `settlements` | Компензации, цесии, отписи | |
+| Пари | `bank` | Банка, изводи, курсна листа | |
+| | `cash` | Благајна | |
+| | `payment_orders` | Налози за плаќање | |
 | Прегледи | `cards` | Картички (конто, партнер) | ✓ |
 | | `reports` | Бруто биланс, дневник, главна книга | ✓ |
-| ДДВ | `vat` | КИФ, КПФ, ДДВ-04 | |
-| Средства | `fixed_assets` | Основни средства | |
-| Затворање | `closing` | Заклучување на период и година | |
+| ДДВ | `vat` | КИФ, КУФ, ДДВ-04 | |
+| Средства | `fixed_assets` | Основни средства и ситен инвентар | |
+| Плати | `payroll` | Вработени и плати | |
+| Затворање | `closing` | Заклучување, годишна сметка, даночен биланс | |
+| Поставки | `setup` | Параметри, даночни шифри, шеми за контирање | |
+| | `audit` | Дневник на дејства | ✓ |
 
 Запишувањето е посебен клуч `<клуч>.write`. `POST/PUT/PATCH/DELETE` бараат
 `.write`; `GET` бара само клучот.

@@ -14,6 +14,8 @@ use App\Models\Firm;
 use App\Models\JournalLine;
 use App\Models\JournalType;
 use App\Models\Partner;
+use App\Models\PartnerAccount;
+use App\Support\Smetka;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -41,6 +43,22 @@ class CatalogController extends ApiController
             ->values();
 
         return response()->json(['data' => $rows]);
+    }
+
+    /** Еден запис — свеж, за формата за измена. */
+    public function showAccount(int $id): JsonResponse
+    {
+        return response()->json(['data' => $this->accountOne(Account::ofFirm()->findOrFail($id))]);
+    }
+
+    public function showPartner(int $id): JsonResponse
+    {
+        return response()->json(['data' => $this->partner(Partner::ofFirm()->findOrFail($id))]);
+    }
+
+    public function showCostCenter(int $id): JsonResponse
+    {
+        return response()->json(['data' => $this->costCenter(CostCenter::ofFirm()->findOrFail($id))]);
     }
 
     public function storeAccount(AccountRequest $request, Accounts $accounts): JsonResponse
@@ -83,7 +101,9 @@ class CatalogController extends ApiController
 
     public function storePartner(PartnerRequest $request): JsonResponse
     {
-        $p = Partner::create(['firm_id' => Firm::current()->id] + $this->only($request->validated(), ['name', 'tax_id', 'address', 'city', 'country', 'is_active']));
+        $p = Partner::create(['firm_id' => Firm::current()->id] + $this->only($request->validated(), self::PARTNER_POLINJA));
+
+        $this->smetki($p, $request->validated());
 
         return response()->json(['partner' => $this->partner($p->fresh())], 201);
     }
@@ -91,7 +111,8 @@ class CatalogController extends ApiController
     public function updatePartner(PartnerRequest $request, int $id): JsonResponse
     {
         $p = Partner::ofFirm()->findOrFail($id);
-        $p->fill($this->only($request->validated(), ['name', 'tax_id', 'address', 'city', 'country', 'is_active']))->save();
+        $p->fill($this->only($request->validated(), self::PARTNER_POLINJA))->save();
+        $this->smetki($p, $request->validated());
 
         return response()->json(['partner' => $this->partner($p)]);
     }
@@ -164,12 +185,34 @@ class CatalogController extends ApiController
         return $this->account($a, EntryRules::codesWithChildren($a->firm_id), $a->isUsed() ? [$a->id => true] : []);
     }
 
+    private const PARTNER_POLINJA = ['name', 'tax_id', 'address', 'city', 'country', 'is_active', 'email', 'phone', 'contact', 'payment_days', 'is_person', 'is_related'];
+
+    /** Банкарските сметки на партнерот — по нив изводот го препознава. */
+    private function smetki(Partner $p, array $data): void
+    {
+        if (! array_key_exists('accounts', $data)) {
+            return;
+        }
+        $broevi = array_values(array_unique(array_filter(array_map(fn ($x) => Smetka::domashna($x) ?: preg_replace('/\s/', '', $x), $data['accounts'] ?? []))));
+        $tugja = PartnerAccount::where('firm_id', $p->firm_id)->whereIn('number', $broevi)->where('partner_id', '!=', $p->id)->first();
+        if ($tugja) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['accounts' => "Сметката {$tugja->number} е веќе кај друг партнер."]);
+        }
+        PartnerAccount::where('partner_id', $p->id)->whereNotIn('number', $broevi)->delete();
+        foreach ($broevi as $b) {
+            PartnerAccount::firstOrCreate(['firm_id' => $p->firm_id, 'number' => $b], ['partner_id' => $p->id]);
+        }
+    }
+
     private function partner(Partner $p): array
     {
         return [
             'id' => $p->id, 'name' => $p->name, 'tax_id' => $p->tax_id, 'address' => $p->address,
             'city' => $p->city, 'country' => $p->country, 'erp_customer_id' => $p->erp_customer_id,
             'is_active' => (bool) $p->is_active, 'used' => $p->isUsed(),
+            'email' => $p->email, 'phone' => $p->phone, 'contact' => $p->contact, 'payment_days' => $p->payment_days,
+            'is_person' => (bool) $p->is_person, 'is_related' => (bool) $p->is_related,
+            'accounts' => PartnerAccount::where('partner_id', $p->id)->orderBy('id')->pluck('number')->all(),
         ];
     }
 
@@ -186,6 +229,6 @@ class CatalogController extends ApiController
             $out['country'] = strtoupper($out['country']);
         }
 
-        return array_filter($out, fn ($v, $k) => $v !== null || in_array($k, ['tax_id', 'address', 'city'], true), ARRAY_FILTER_USE_BOTH);
+        return array_filter($out, fn ($v, $k) => $v !== null || in_array($k, ['tax_id', 'address', 'city', 'email', 'phone', 'contact', 'payment_days'], true), ARRAY_FILTER_USE_BOTH);
     }
 }

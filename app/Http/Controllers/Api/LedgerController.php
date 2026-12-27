@@ -8,6 +8,7 @@ use App\Actions\Reports\Integrity;
 use App\Actions\Reports\JournalBook;
 use App\Actions\Reports\Period;
 use App\Actions\Reports\TrialBalance;
+use App\Models\AuditLog;
 use App\Models\Account;
 use App\Models\Firm;
 use App\Models\OpenItemMatch;
@@ -40,6 +41,7 @@ class LedgerController extends ApiController
     {
         $d = $this->month($request);
         PeriodLock::firstOrCreate(['firm_id' => Firm::current()->id, 'year' => $d['year'], 'month' => $d['month']], ['locked_by' => $request->user()->id]);
+        AuditLog::note('lock', 'periods', null, sprintf('%02d/%d', $d['month'], $d['year']));
 
         return response()->json(['message' => sprintf('Месецот %02d/%d е заклучен.', $d['month'], $d['year'])]);
     }
@@ -48,6 +50,7 @@ class LedgerController extends ApiController
     {
         $d = $this->month($request);
         PeriodLock::ofFirm()->where('year', $d['year'])->where('month', $d['month'])->delete();
+        AuditLog::note('unlock', 'periods', null, sprintf('%02d/%d', $d['month'], $d['year']));
 
         return response()->json(['message' => sprintf('Месецот %02d/%d е отклучен.', $d['month'], $d['year'])]);
     }

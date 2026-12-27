@@ -1,0 +1,188 @@
+# -*- coding: utf-8 -*-
+"""
+Изводи: увоз на MT940 (или рачно), распределба по конто и партнер, врзување со
+фактура, книжење. Правилата (Пари → Правила за изводи) ја распределуваат провизијата,
+ДДВ-то, платите… уште при увозот; црвените ставки чекаат човек.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from tkinter import filedialog
+
+from ..format import datum
+from ..ui import widgets
+from ..ui.stavki import Kolona, Stavki, za_server
+from .forma import RecordDialog
+from .nalozi import EkranOd, Forma, mesta
+from .osnova import OtvoreniStavki, Spisok, cisto, danes, den, id_, iznos, konto_t
+
+F = widgets.Field
+RED = ["direction", "amount", "account_id", "partner_id", "cost_center_id", "match_line_id", "doc_number", "purpose", "code", "cp_name", "cp_account", "reference"]
+
+
+class Screen(Spisok):
+    naslov = "Изводи"
+    resurs = "bank-statements"
+    dozvola = "bank"
+    so_period = so_sodrzina = so_knizenje = True
+    statusi = [("", "Сите"), ("open", "За книжење"), ("posted", "Прокнижени")]
+    izvestaj = "izvod"
+    prilog = "statement"
+    tekst_nov = "Нов извод"
+    shirina_forma = 1240
+
+    def filtri_lenta(self, lenta) -> None:
+        self.kombo(lenta, "bank_account_id", "Сметка", [("", "Сите")], 24)
+
+    def po_filtri(self) -> None:
+        self.kombo_izbori("bank_account_id", [("", "Сите")] + [(b["id"], b["name"]) for b in self.filtri.get("bank_accounts", [])])
+
+    def koloni(self):
+        d = lambda k, t, w=115: {"key": k, "text": t, "width": w, "anchor": "e"}  # noqa: E731
+        return [{"key": "date", "text": "Датум", "width": 85}, {"key": "number", "text": "Број", "width": 60}, {"key": "bank_account", "text": "Сметка", "width": 170}, d("opening", "Почетна"), d("in", "Прилив"), d("out", "Одлив"),
+                d("closing", "Крајна"), {"key": "ns", "text": "Нераспр.", "width": 70, "anchor": "e"}, {"key": "status", "text": "Состојба", "width": 160}, {"key": "nalog", "text": "Налог", "width": 110}]
+
+    def red(self, z):
+        st = z["status_label"] + (f" — разлика {den(z['difference'])}" if float(z["difference"] or 0) else "")
+        return {**{k: z[k] for k in ("id", "date", "number", "bank_account")}, **{k: den(z[k]) for k in ("opening", "in", "out", "closing")}, "ns": z["unassigned"] or "", "status": st,
+                "nalog": (z.get("entry") or {}).get("label", ""), "_tags": () if z["status"] == "posted" else ("bad_row",) if z["unassigned"] or float(z["difference"] or 0) else ("warn_row",)}
+
+    def ime_zapis(self, z):
+        return f"Извод {z.get('number')} од {datum(z.get('date'))}"
+
+    def koloni_sodrzina(self):
+        return [{"key": "iznos", "text": "Прилив", "width": 110, "anchor": "e"}, {"key": "out", "text": "Одлив", "width": 110, "anchor": "e"}, {"key": "strana", "text": "Страна", "width": 210},
+                {"key": "opis", "text": "Опис", "width": 260}, {"key": "code", "text": "Шифра", "width": 60}, {"key": "konto", "text": "Конто", "width": 230}, {"key": "partner", "text": "Партнер", "width": 180}, {"key": "doc", "text": "Документ", "width": 110}]
+
+    def sodrzina(self, d):
+        return {"naslov": f"{self.ime_zapis(d)} · {d['bank_account']}", "opis": f"налог {d['entry']['label']}" if d.get("entry") else "", "status": d["status_label"],
+                "redovi": [{"iznos": iznos(r["amount"]) if r["direction"] == "in" else "", "out": iznos(r["amount"]) if r["direction"] == "out" else "", "strana": r.get("cp_name") or "", "opis": r.get("purpose") or "",
+                            "code": r.get("code") or "", "konto": konto_t(r.get("account")) or "⚠ нераспределена", "partner": (r.get("partner") or {}).get("name", ""), "doc": r.get("doc_number") or "",
+                            "_tags": () if r.get("account_id") else ("bad_row",)} for r in d["rows"]],
+                "zbir": [("Почетна", den(d["opening"])), ("Прилив", den(d["in"])), ("Одлив", den(d["out"])), ("КРАЈНА", den(d["closing"]))]}
+
+    def kopcinja_vnes(self):
+        return [("⬇ Увези MT940…", self.uvezi, "Една или повеќе датотеки од е-банкарство. Веќе увезен извод се прескокнува.")]
+
+    def uvezi(self) -> None:
+        pati = filedialog.askopenfilenames(parent=self.window, title="Изводи MT940", filetypes=[("Изводи", "*.txt *.sta *.940 *.mt940 *.mt *.swi"), ("Сите", "*.*")])
+        if not pati:
+            return
+
+        def rabota():
+            c = s = 0
+            for p in pati:
+                b = Path(p).read_bytes()
+                try:
+                    t = b.decode("utf-8-sig")
+                except UnicodeDecodeError:
+                    t = b.decode("cp1251", "replace")
+                r = self.api.post("r/bank-statements/-/import", {"raw": t}, timeout=120)
+                c, s = c + len(r["created"]), s + len(r["skipped"])
+            return {"message": f"Увезени изводи: {c}" + (f", прескокнати (веќе ги има): {s}" if s else "") + "."}
+        self.status("Увезувам…")
+        self.fetch(work=rabota, done=self._po_zapis, fail=lambda e: (self.load(), self.greska(e)))
+
+    # ── форма ───────────────────────────────────────────────────────────────
+
+    def polinja_forma(self, z):
+        return [F("bank_account_id", "Сметка", kind="combo", col=4, values=[(b["id"], b["name"]) for b in self.filtri.get("bank_accounts", [])], required=True), F("number", "Број", col=2, required=True), F("date", "Датум", kind="date", col=2, required=True),
+                F("rate", "Курс (девизна)", kind="dec", col=2, chars=10, help="Само за девизна сметка; празно = средниот курс на НБРСМ."),
+                F("opening", "Почетна состојба", kind="money", col=3, required=True, on_change=self._saldo), F("closing", "Крајна состојба", kind="money", col=3, required=True, on_change=self._saldo),
+                F("rows", "Ставки", kind="rows", gradi=self._lenta, on_change=self._saldo)]
+
+    def vrednosti_forma(self, z):
+        if z is None:
+            b = self.izbor("bank_account_id") or next((x["id"] for x in self.filtri.get("bank_accounts", [])), "")
+            pred = next((x for x in self._site.values() if str(x["bank_account_id"]) == str(b)), None)
+            return {"bank_account_id": b, "date": danes(), "opening": pred["closing"] if pred else 0, "number": int(pred["number"]) + 1 if pred and str(pred["number"]).isdigit() else "", "closing": ""}
+        return {**{k: z[k] for k in ("bank_account_id", "number", "date", "opening", "closing")}, "rate": z["rate"] if z["currency"] != "MKD" else "", "rows": [
+            {**{k: r.get(k) if r.get(k) is not None else "" for k in RED}, "account_id_ime": konto_t(r.get("account")), "partner_id_ime": (r.get("partner") or {}).get("name", "")} for r in z["rows"]]}
+
+    def _saldo(self, panel, _v) -> None:
+        v = panel.get_values()
+        s = panel.widgets["rows"]
+        r = s.get()
+        pr, od = (round(sum(float(x["amount"] or 0) for x in r if x["direction"] == n), 2) for n in ("in", "out"))
+        raz = round(float(v["opening"] or 0) + pr - od - float(v["closing"] or 0), 2)
+        ns = sum(1 for x in r if not x.get("account_id"))
+        s._zbir.configure(text=f"Прилив {den(pr)}   ·   Одлив {den(od)}   ·   " + ("✓ се совпаѓа" if raz == 0 else f"разлика {den(raz)}") + (f"   ·   нераспределени {ns}" if ns else ""),
+                          style="Ok.TLabel" if raz == 0 and not ns else "Error.TLabel")
+
+    def _lenta(self, c) -> Stavki:
+        s = self._st = Stavki(c, self.window, [
+            Kolona("direction", "Насока", "combo", 65, values=[("in", "Прилив"), ("out", "Одлив")], chars=8), Kolona("amount", "Износ", "money", 105, required=True),
+            Kolona("account_id", "Конто", "konto", 200), Kolona("partner_id", "Партнер", "klient", 170), Kolona("doc_number", "Документ", "text", 95, chars=13),
+            Kolona("cp_name", "Страна (од банката)", "text", 170, red=1, chars=24), Kolona("purpose", "Опис", "text", 210, red=1, chars=30), Kolona("code", "Шифра", "text", 50, red=1, chars=6),
+            Kolona("cost_center_id", "Место на трошок", "combo", 100, values=mesta(self.window), red=1, chars=18)],
+            visina=11, po_pole=self._po_pole, kopcinja=[
+                ("⏳ Отворени ставки…", self._otvoreni, "Неплатените фактури на партнерот — ставката се врзува со избраната; повеќе избрани ја делат ставката."),
+                ("🧭 Запамети како правило", self._pravilo, "Иста страна → исто конто при секој следен увоз.")])
+        s.oznaka = lambda r: "" if r.get("account_id") else "bad_row"
+        return s
+
+    def _po_pole(self, s, kluch, z=None) -> None:
+        # Партнер без конто: прилив е од купувач, одлив кон добавувач (странските имаат свои конта).
+        if kluch == "partner_id" and z and not s.vrednost("account_id"):
+            dom = (z.get("country") or "MK") == "MK"
+            sifra = ("120" if dom else "121") if s.vrednost("direction") == "in" else ("220" if dom else "221")
+            k = next((x for x in s.polinja["account_id"]._site() if x["code"] == sifra), None)
+            if k:
+                s.postavi("account_id", k["id"], f"{k['code']} {k['name']}")
+
+    def _otvoreni(self) -> None:
+        s = self._st
+        pid, ime, vk = s.vrednost("partner_id"), s.vars["partner_id"].get(), s.broj("amount")
+        nas = s.vrednost("direction")
+        if not pid or not vk:
+            s._poraka("Во лентата мора да има износ и партнер — избери ставка и „Измени (F2)“.")
+            return
+
+        def zemi(stavki):
+            ost, novi = vk, []
+            osnova = {**{k: s.vrednost(k) for k in ("direction", "purpose", "code", "cp_name", "cost_center_id")}, **s._dop, "partner_id": pid, "partner_id_ime": ime}
+            for x in stavki:
+                zema = round(min(ost, abs(float(x["remaining"]))), 2)
+                if zema <= 0:
+                    break
+                novi.append({**osnova, "amount": zema, "account_id": x["account"]["id"], "account_id_ime": konto_t(x["account"]), "match_line_id": x["line_id"], "doc_number": x["doc_number"] or ""})
+                ost = round(ost - zema, 2)
+            if ost > 0 and novi:
+                novi.append({**osnova, "amount": ost, "account_id": novi[0]["account_id"], "account_id_ime": novi[0]["account_id_ime"], "match_line_id": "", "doc_number": ""})
+            i = s._izmena if s._izmena is not None else len(s._rows)
+            s.set(s._rows[:i] + novi + s._rows[i + 1:])
+            s._javi()
+        # Прилив затвора побарување (+), одлив обврска (−) — но се гледаат сите (аванси, поврат).
+        OtvoreniStavki(EkranOd(self.window), pid, f"{ime} · {'прилив' if nas == 'in' else 'одлив'} {den(vk)}", zemi)
+
+    def _pravilo(self) -> None:
+        from .banka import pravilo_polinja
+
+        s = self._st
+        if not s.vrednost("account_id"):
+            s._poraka("Прво избери конто за ставката.")
+            return
+        ime = s.vars["cp_name"].get().strip()
+        RecordDialog(s, "Правило за изводи", pravilo_polinja(self.api), {
+            "direction": s.vrednost("direction"), "field": "name" if ime else "purpose", "contains": ime or s.vars["purpose"].get().strip()[:60], "account_id": s.vrednost("account_id"),
+            "account_id_t": s.vars["account_id"].get(), "partner_id": s.vrednost("partner_id"), "partner_id_t": s.vars["partner_id"].get(), "sort": 50},
+            on_save=lambda d: self.api.post("r/bank-rules", cisto(d)), width=720).show()
+
+    def pretoci_za_server(self, d):
+        return {**cisto(d), "bank_account_id": id_(d["bank_account_id"]), "rows": za_server(d["rows"], RED)}
+
+    def _otvori_forma(self, zapis, pocetni=None, naslov=None) -> None:
+        if not self.filtri.get("bank_accounts"):
+            widgets.info(self.window, "Прво внеси банкарска сметка (Пари → Банкарски сметки).")
+            return
+        self.status("")
+
+        def zachuvaj(data):
+            t = self.pretoci_za_server(dict(data))
+            return self.api.put(f"{self.pateka}/{zapis['id']}", {**t, "updated_at": zapis["updated_at"]}) if zapis else self.api.post(self.pateka, t)
+        d = Forma(self, self.naslov_forma(zapis), self.polinja_forma(zapis), self.vrednosti_forma(zapis), on_save=zachuvaj, width=self.shirina_forma)
+        self._saldo(d.panel, None)
+        r = d.show()
+        if r:
+            self._po_zapis(r)

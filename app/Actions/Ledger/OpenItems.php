@@ -31,6 +31,9 @@ final class OpenItems
         $lines = $this->postedLines($firm)
             ->where('journal_lines.partner_id', $partnerId)
             ->when($accountId, fn ($q) => $q->where('journal_lines.account_id', $accountId))
+            // Почетната состојба ги пренесува отворените ставки една по една — старите
+            // години потоа не се бројат, инаку секоја фактура би била отворена двапати.
+            ->where('journal_entries.year', '>=', self::odGodina($firm))
             ->with(['account', 'entry.type'])
             ->orderBy('journal_entries.date')->orderBy('journal_entries.posting_seq')->orderBy('journal_lines.line_no')
             ->get(['journal_lines.*']);
@@ -55,6 +58,13 @@ final class OpenItems
                 'remaining'  => Money::out(($amount <=> 0) * (abs($amount) - $m)),
             ];
         })->filter(fn ($r) => $all || $r['remaining'] != 0)->values();
+    }
+
+    /** Годината од која важат отворените ставки: последната пренесена почетна состојба. */
+    public static function odGodina(Firm $firm): int
+    {
+        return (int) JournalEntry::where('firm_id', $firm->id)->where('status', JournalEntry::POSTED)->where('source_type', 'opening')
+            ->whereNull('storno_of_id')->whereNotIn('id', JournalEntry::where('firm_id', $firm->id)->whereNotNull('storno_of_id')->select('storno_of_id'))->max('year');
     }
 
     public function match(Firm $firm, User $user, int $lineId, int $otherId, ?string $amount = null): OpenItemMatch
@@ -94,7 +104,7 @@ final class OpenItems
                 'firm_id' => $firm->id, 'line_a_id' => $a->id, 'line_b_id' => $b->id,
                 'amount' => Money::db($want), 'kind' => 'manual', 'created_by' => $user->id,
             ]);
-        });
+        }, 3);
     }
 
     /**

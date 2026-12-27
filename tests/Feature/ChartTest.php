@@ -17,9 +17,9 @@ class ChartTest extends TestCase
             ->assertCreated();
         $firmId = $r->json('firm.id');
 
-        $this->assertSame(507, Account::where('firm_id', $firmId)->count());
+        $this->assertSame(527, Account::where('firm_id', $firmId)->count());
         $this->assertSame(428, Account::where('firm_id', $firmId)->whereRaw('LENGTH(code) = 3')->count());
-        $this->assertSame(10, JournalType::where('firm_id', $firmId)->count());
+        $this->assertSame(14, JournalType::where('firm_id', $firmId)->count());
         $this->assertTrue(Account::where('firm_id', $firmId)->where('code', '120')->value('needs_partner'));
         $this->assertFalse(Account::where('firm_id', $firmId)->where('code', '100')->value('needs_partner'));
         $this->assertSame('Стоки на залиха', Account::where('firm_id', $firmId)->where('code', '660')->value('name'));
@@ -37,7 +37,7 @@ class ChartTest extends TestCase
         $this->assertSame('group', $rows['12']['level']);
 
         $postable = collect($this->as($user, $firm)->getJson('/api/v1/accounts?postable=1')->json('data'));
-        $this->assertSame(428, $postable->count());
+        $this->assertSame(443, $postable->count());
     }
 
     public function test_analitika_go_nasleduva_partnerot_i_go_zatvora_roditelot(): void

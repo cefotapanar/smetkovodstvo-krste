@@ -31,6 +31,7 @@ class SaveFirm
 
             // Фирма без контен план не може да книжи ниту ред — се прави заедно со неа.
             ChartOfAccounts::ensure($firm);
+            \App\Moduli\FirmDefaults::ensure($firm);
 
             return $firm;
         });

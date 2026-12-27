@@ -33,9 +33,9 @@ class ReportsTest extends TestCase
         $k = $this->partner($f, 'Купувач К');
 
         $this->entry($f, $u, [['100', 50000, 0], ['900', 0, 50000]], 'ПС', '2027-01-01')->assertCreated();
-        $this->entry($f, $u, [['650', 10000, 0], ['130', 1800, 0], ['220', 0, 11800, $s]], 'ВФ', '2027-01-05')->assertCreated();
+        $this->entry($f, $u, [['650', 10000, 0], ['1300', 1800, 0], ['220', 0, 11800, $s]], 'ВФ', '2027-01-05')->assertCreated();
         $this->entry($f, $u, [['660', 10000, 0], ['650', 0, 10000]], 'КЛ', '2027-01-06')->assertCreated();
-        $this->entry($f, $u, [['120', 17700, 0, $k], ['741', 0, 15000], ['230', 0, 2700]], 'ИФ', '2027-01-10')->assertCreated();
+        $this->entry($f, $u, [['120', 17700, 0, $k], ['741', 0, 15000], ['2300', 0, 2700]], 'ИФ', '2027-01-10')->assertCreated();
         $this->entry($f, $u, [['701', 9000, 0], ['660', 0, 9000]], 'КЛ', '2027-01-10')->assertCreated();
         $this->entry($f, $u, [['100', 17700, 0], ['120', 0, 17700, $k]], 'ИЗ', '2027-01-20')->assertCreated();
         $this->entry($f, $u, [['220', 11800, 0, $s], ['100', 0, 11800]], 'ИЗ', '2027-01-21')->assertCreated();
@@ -55,9 +55,9 @@ class ReportsTest extends TestCase
 
         $this->assertEquals(55600, $bal('100'));
         $this->assertEquals(0, $bal('120'));
-        $this->assertEquals(1800, $bal('130'));
+        $this->assertEquals(1800, $bal('1300'));
         $this->assertEquals(0, $bal('220'));
-        $this->assertEquals(-2700, $bal('230'));
+        $this->assertEquals(-2700, $bal('2300'));
         $this->assertEquals(0, $bal('650'));
         $this->assertEquals(1000, $bal('660'));
         $this->assertEquals(9000, $bal('701'));
@@ -154,7 +154,7 @@ class ReportsTest extends TestCase
             ->assertJsonPath('entries.0.label', 'ПС-1/2027');
 
         $g = $this->as($u, $f)->getJson('/api/v1/reports/general-ledger?from=2027-01-01&to=2027-01-31')->assertOk();
-        $this->assertSame(['100', '120', '130', '220', '230', '449', '650', '660', '701', '741', '900'], array_column(array_column($g->json('accounts'), 'account'), 'code'));
+        $this->assertSame(['100', '120', '1300', '220', '2300', '449', '650', '660', '701', '741', '900'], array_column(array_column($g->json('accounts'), 'account'), 'code'));
     }
 
     public function test_period_vo_edna_godina(): void

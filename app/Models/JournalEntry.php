@@ -24,7 +24,7 @@ class JournalEntry extends Model
 
     public const POSTED = 'posted';
 
-    protected $fillable = ['firm_id', 'journal_type_id', 'year', 'date', 'description', 'status', 'storno_of_id', 'created_by'];
+    protected $fillable = ['firm_id', 'journal_type_id', 'year', 'date', 'description', 'status', 'storno_of_id', 'created_by', 'source_type', 'source_id'];
 
     protected $casts = ['date' => 'date', 'posted_at' => 'datetime'];
 
@@ -71,6 +71,11 @@ class JournalEntry extends Model
     public function lines(): HasMany
     {
         return $this->hasMany(JournalLine::class)->orderBy('line_no');
+    }
+
+    public function vat(): HasMany
+    {
+        return $this->hasMany(VatEntry::class)->orderBy('line_no');
     }
 
     public function stornoOf(): BelongsTo

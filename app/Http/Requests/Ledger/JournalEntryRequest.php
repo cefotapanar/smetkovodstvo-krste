@@ -39,6 +39,18 @@ class JournalEntryRequest extends FormRequest
             'lines.*.debit'          => $money,
             'lines.*.credit'         => $money,
             'lines.*.description'    => ['nullable', 'string', 'max:255'],
+            'lines.*.currency'       => ['nullable', 'string', 'size:3', 'alpha'],
+            'lines.*.fc_amount'      => $money,
+            // ДДВ записи (КИФ/КУФ) за налог внесен рачно. Без клучот — остануваат какви што се.
+            'vat'                    => ['nullable', 'array', 'max:200'],
+            'vat.*.tax_code_id'      => ['required', 'integer', $own('tax_codes')],
+            'vat.*.partner_id'       => ['nullable', 'integer', $own('partners')],
+            'vat.*.doc_number'       => ['nullable', 'string', 'max:50'],
+            'vat.*.doc_date'         => ['nullable', 'date_format:Y-m-d'],
+            'vat.*.tax_date'         => ['nullable', 'date_format:Y-m-d'],
+            'vat.*.base'             => ['required', 'numeric', 'decimal:0,2'],
+            'vat.*.vat'              => ['required', 'numeric', 'decimal:0,2'],
+            'vat.*.description'      => ['nullable', 'string', 'max:255'],
         ];
     }
 
@@ -58,6 +70,8 @@ class JournalEntryRequest extends FormRequest
             'lines.*.account_id' => 'конто', 'lines.*.partner_id' => 'партнер', 'lines.*.cost_center_id' => 'место на трошок',
             'lines.*.doc_number' => 'документ', 'lines.*.doc_date' => 'датум на документ', 'lines.*.due_date' => 'валута',
             'lines.*.debit' => 'должи', 'lines.*.credit' => 'побарува', 'lines.*.description' => 'опис на ставка',
+            'lines.*.currency' => 'валута', 'lines.*.fc_amount' => 'девизен износ', 'vat.*.tax_code_id' => 'даночна шифра',
+            'vat.*.base' => 'основица', 'vat.*.vat' => 'ДДВ',
         ];
     }
 }

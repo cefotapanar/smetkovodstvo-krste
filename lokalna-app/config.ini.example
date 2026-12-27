@@ -1,0 +1,11 @@
+; Сметководство КРСТЕ — локална апликација
+; Копирај го ова во config.ini покрај програмата само ако треба друга адреса.
+; Токенот од најавата НЕ стои овде — тој е во Windows Credential Manager.
+
+[server]
+url = https://smetkovodstvo.krste.mk
+ping_seconds = 10
+timeout_seconds = 20
+
+[log]
+keep_days = 10

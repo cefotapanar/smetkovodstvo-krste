@@ -126,7 +126,7 @@ class JournalTest extends TestCase
     {
         [$firm, $user] = $this->ledgerFirm();
         $p = $this->partner($firm, 'Купувач');
-        $id = $this->entry($firm, $user, [['120', 1180, 0, $p], ['741', 0, 1000], ['230', 0, 180]], 'ИФ')->json('entry.id');
+        $id = $this->entry($firm, $user, [['120', 1180, 0, $p], ['741', 0, 1000], ['2300', 0, 180]], 'ИФ')->json('entry.id');
 
         $s = $this->as($user, $firm)->postJson("/api/v1/journal/$id/storno")
             ->assertCreated()

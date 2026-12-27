@@ -33,7 +33,9 @@ class EnsurePermission
             ], 403);
         }
 
-        if (in_array($request->method(), self::WRITE_METHODS, true) && ! $user->canWrite($key)) {
+        // Дејствата `preview…` се POST зашто носат тело, но ништо не запишуваат — преглед е доволен.
+        $pregled = str_starts_with((string) $request->route('action'), 'preview');
+        if (! $pregled && in_array($request->method(), self::WRITE_METHODS, true) && ! $user->canWrite($key)) {
             return response()->json([
                 'error'   => 'forbidden',
                 'message' => 'Немате дозвола за измена во овој дел (само преглед).',
