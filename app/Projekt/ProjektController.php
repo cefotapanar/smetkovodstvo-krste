@@ -4,6 +4,7 @@ namespace App\Projekt;
 
 use App\Actions\System\SaveUser;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\LozinkaController;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -38,11 +39,20 @@ class ProjektController extends Controller
             'password' => ['required', 'string'],
         ], ['email.required' => 'Внесете е-пошта.', 'email.email' => 'Е-поштата не е во исправен облик.', 'password.required' => 'Внесете лозинка.']);
 
-        if (! Auth::attempt(['email' => $data['email'], 'password' => $data['password'], 'is_active' => true], true)) {
+        // Со привремена лозинка не се памети најавата — прво мора нова.
+        $privremena = LozinkaController::privremena($data['password']);
+
+        if (! Auth::attempt(['email' => $data['email'], 'password' => $data['password'], 'is_active' => true], ! $privremena)) {
             return back()->withInput(['email' => $data['email']])->withErrors(['email' => 'Погрешна е-пошта или лозинка.']);
         }
 
         $request->session()->regenerate();
+
+        if ($privremena) {
+            $request->session()->put(LozinkaController::KLUC, true);
+
+            return redirect()->route('lozinka');
+        }
 
         return redirect()->intended(route('projekt'));
     }

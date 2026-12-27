@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Http\Controllers\LozinkaController;
 use App\Models\Firm;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -51,6 +52,13 @@ class AuthController extends ApiController
             return response()->json([
                 'error'   => 'inactive',
                 'message' => 'Корисникот е деактивиран.',
+            ], 403);
+        }
+
+        if (LozinkaController::privremena($data['password'])) {
+            return response()->json([
+                'error'   => 'password_change_required',
+                'message' => 'Лозинката е привремена. Најавете се на '.url('/login').', поставете своја, па влезете тука со неа.',
             ], 403);
         }
 

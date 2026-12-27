@@ -103,6 +103,7 @@
     <a class="btn small jump" href="#odluki">Прашања и одлуки ↓</a>
     <span class="who">
       {{ $user->name }}@if ($mySide) · {{ \App\Projekt\ProjectItem::SIDES[$mySide] }}@endif
+      <a href="{{ route('lozinka') }}">Лозинка</a>
       <form method="post" action="{{ route('logout') }}">@csrf<button class="btn ghost small" type="submit">Одјава</button></form>
     </span>
   </div>

@@ -26,7 +26,7 @@ class EnsureSchemaCurrent
      * login/logout — инаку додека базата заостанува апликацијата не би можела
      * ниту да се најави за да ЧИТА, а администраторот да ја пушти миграцијата.
      */
-    private const ALWAYS_ALLOW = ['api/v1/login', 'api/v1/logout', 'login', 'logout', 'projekt/migriraj', 'api/v1/paketi/*'];
+    private const ALWAYS_ALLOW = ['api/v1/login', 'api/v1/logout', 'login', 'logout', 'lozinka', 'projekt/migriraj', 'api/v1/paketi/*'];
 
     public function handle(Request $request, Closure $next): Response
     {

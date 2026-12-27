@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\LozinkaController;
 use App\Http\Controllers\ProgramaController;
 use App\Projekt\ProjektController;
 use Illuminate\Support\Facades\Route;
@@ -20,6 +21,8 @@ Route::get('/projekt/izvoz', [ProjektController::class, 'export'])->middleware('
 Route::middleware(['auth', 'active.web'])->group(function () {
     // Остануваат и по бришењето на таблата.
     Route::get('/programa', [ProgramaController::class, 'prezemi'])->name('programa');
+    Route::get('/lozinka', [LozinkaController::class, 'forma'])->name('lozinka');
+    Route::post('/lozinka', [LozinkaController::class, 'smeni'])->middleware('throttle:10,1');
     Route::post('/projekt/migriraj', [ProgramaController::class, 'migriraj'])->name('migriraj');
 
     Route::get('/', [ProjektController::class, 'board'])->name('projekt');
