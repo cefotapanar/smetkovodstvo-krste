@@ -249,6 +249,21 @@ class VlezniTest extends TestCase
         $this->assertSame(1, Krste::uvezi($this->f, 'purchase_invoice', 'new', [$id], $this->u)['imported']);
     }
 
+    public function test_kursot_se_zema_so_edno_baranje_i_nikogash_vcherashen(): void
+    {
+        $nbrm = fn () => count(Http::recorded(fn ($r) => str_contains($r->url(), 'nbrm')));
+        $x = ['partner' => self::STRANEC, 'currency' => 'EUR', 'rate' => 61];
+        ExchangeRate::create(['date' => '2027-01-12', 'currency' => 'EUR', 'rate' => 60, 'source' => 'manual']);
+        foreach (['2027-01-14', '2027-01-13', '2027-01-12', '2027-01-14'] as $i => $den) {
+            $this->v($i + 1, [self::r('Стока', 100, 0, 'В00')], ['date' => $den, 'tax_date' => $den] + $x);
+        }
+        // Листата во пробата ја има само за 14.01: 13.01 не смее тивко да го земе курсот од 12.01.
+        $o = $this->prezemi();
+        $this->assertSame([3, 'Нема курс за EUR на 13.01.2027 — внеси го во „Курсна листа“.'], [$o['imported'], $o['errors'][0]['message']]);
+        $this->assertSame(1, $nbrm());
+        $this->assertEquals([61.5, 60], [$this->doc(1)->rate, $this->doc(3)->rate], 'рачно внесениот останува');
+    }
+
     public function test_smeneta_vo_krste_go_chuva_rasporedot(): void
     {
         $this->v(1, [self::r('Превоз', 1000, 180, 'В18'), self::r('Кафе', 100, 18, 'В18')]);

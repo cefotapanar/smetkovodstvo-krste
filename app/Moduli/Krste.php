@@ -530,6 +530,9 @@ final class Krste
             }
             $po = collect($o['data'] ?? [])->keyBy('id');
             $pusti = [];
+            if ($vid === 'purchase_invoice') {
+                Kursevi::pripremi($zapisi->filter(fn ($e) => ($e->data['currency'] ?? 'MKD') !== 'MKD')->map(fn ($e) => $e->data['tax_date'] ?? $e->data['date'])->all());
+            }
             foreach ($zapisi as $e) {
                 if (empty($po[$e->external_id]['ok'])) {
                     $ne($e, ($po[$e->external_id]['message'] ?? null) ?: 'Крсте не го даде документот — провери повторно.');
@@ -570,7 +573,7 @@ final class Krste
         return ['imported' => $n, 'errors' => $greshki];
     }
 
-    /** Документот како што влегува кај нас. Надвор од трансакцијата: курсот знае да се чека од НБРСМ. */
+    /** Документот како што влегува кај нас. */
     private static function telo(string $vid, ErpRecord $e): array
     {
         $vlezna = $vid === 'purchase_invoice';
@@ -582,7 +585,7 @@ final class Krste
                 // Среден курс на НБРСМ (чл. 20 ЗДДВ, МСС 21). Курсот по кој се купени девизите е од плаќањето — разликата е курсна.
                 $d['data']['erp_rate'] = $e->data['rate'] ?? null;
                 $datum = $e->data['tax_date'] ?? $e->data['date'];
-                $d['rate'] = Kursevi::zaIliPovlechi($d['currency'], $datum)
+                $d['rate'] = Kursevi::naDen($d['currency'], $datum)
                     ?? throw ValidationException::withMessages(['rate' => "Нема курс за {$d['currency']} на ".date('d.m.Y', strtotime($datum)).' — внеси го во „Курсна листа“.']);
             }
         }
