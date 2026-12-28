@@ -7,6 +7,7 @@ use App\Models\BankStatement;
 use App\Models\User;
 use App\Moduli\Banka;
 use App\Moduli\Knizi;
+use App\Moduli\Kursevi;
 use App\Support\Money;
 use App\Support\Transliterator;
 use Illuminate\Database\Eloquent\Builder;
@@ -88,7 +89,7 @@ class Izvod extends Resurs
     {
         $m->load(['rows.account', 'rows.partner', 'rows.costCenter']);
 
-        return $this->row($m) + ['rows' => $m->rows->map(fn ($x) => [
+        return $this->row($m) + ['rate_note' => $m->bankAccount->currency === 'MKD' ? null : Kursevi::opis($m->bankAccount->currency, (float) $m->rate, substr((string) $m->date, 0, 10)), 'rows' => $m->rows->map(fn ($x) => [
             'direction' => $x->direction, 'amount' => (float) $x->amount, 'account_id' => $x->account_id, 'account' => self::konto($x->account),
             'partner_id' => $x->partner_id, 'partner' => self::partner($x->partner), 'cost_center_id' => $x->cost_center_id, 'cost_center' => $x->costCenter?->name,
             'doc_number' => $x->doc_number, 'match_line_id' => $x->match_line_id, 'purpose' => $x->purpose, 'code' => $x->code,

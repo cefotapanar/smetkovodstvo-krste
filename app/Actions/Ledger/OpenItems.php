@@ -44,6 +44,9 @@ final class OpenItems
             $amount = Money::cents($l->debit) - Money::cents($l->credit);
             $m = $matched[$l->id] ?? 0;
 
+            $ost = ($amount <=> 0) * (abs($amount) - $m);
+            $fc = $l->currency ? Money::cents($l->fc_amount) : null;
+
             return [
                 'line_id'    => $l->id,
                 'entry_id'   => $l->journal_entry_id,
@@ -55,7 +58,11 @@ final class OpenItems
                 'description' => $l->description,
                 'amount'     => Money::out($amount),
                 'matched'    => Money::out($m),
-                'remaining'  => Money::out(($amount <=> 0) * (abs($amount) - $m)),
+                'remaining'  => Money::out($ost),
+                // Девизно отворено = ист дел како денарското (уплатата го раздолжува по книжената вредност).
+                'currency'   => $l->currency,
+                'fc_amount'  => $fc === null ? null : Money::out($fc),
+                'fc_remaining' => $fc === null ? null : Money::out($amount === 0 ? 0 : (int) round($fc * $ost / $amount)),
             ];
         })->filter(fn ($r) => $all || $r['remaining'] != 0)->values();
     }
@@ -120,6 +127,9 @@ final class OpenItems
 
         foreach ($original->lines as $l) {
             if (! $l->partner_id || ! $l->account->needs_partner) {
+                // Преодно конто (откуп на девизи): другата страна пак чека пар.
+                OpenItemMatch::where('line_a_id', $l->id)->orWhere('line_b_id', $l->id)->delete();
+
                 continue;
             }
 

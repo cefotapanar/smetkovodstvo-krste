@@ -15,7 +15,7 @@ from ..ui.klient_pole import KlientPole
 from ..ui.zbir import ZbirBlok
 from .base import Screen
 from .forma import RecordDialog
-from .osnova import danes, den, konto_t, otvori_nalog
+from .osnova import danes, den, devizno, konto_t, otvori_nalog
 
 F = widgets.Field
 STRANI = [("receivable", "Побарувања (купувачи)"), ("payable", "Обврски (добавувачи)")]
@@ -110,17 +110,17 @@ class Screen(Screen):  # noqa: F811 — името го бара менито
         den_s = datetime.date.today().isoformat()
         self.opis.configure(text=self.partner["name"])
         self.st_t = widgets.DataTable(self.ramka, [
-            {"key": "date", "text": "Датум", "width": 85}, {"key": "doc", "text": "Документ", "width": 140}, {"key": "konto", "text": "Конто", "width": 270},
+            {"key": "date", "text": "Датум", "width": 85}, {"key": "doc", "text": "Документ", "width": 140}, {"key": "konto", "text": "Конто", "width": 130 if any(x.get("currency") for x in r["data"]) else 270},
             {"key": "due", "text": "Доспева", "width": 85}, {"key": "kasni", "text": "Касни (дена)", "width": 95, "anchor": "e"},
             {"key": "amount", "text": "Износ", "width": 120, "anchor": "e"}, {"key": "matched", "text": "Затворено", "width": 120, "anchor": "e"},
-            {"key": "remaining", "text": "Отворено", "width": 125, "anchor": "e"}, {"key": "label", "text": "Налог", "width": 110}],
+            {"key": "remaining", "text": "Отворено", "width": 125, "anchor": "e"}, *([{"key": "fc", "text": "Девизно", "width": 120, "anchor": "e"}] if any(x.get("currency") for x in r["data"]) else []), {"key": "label", "text": "Налог", "width": 110}],
             height=16, selectmode="extended", on_activate=lambda i: otvori_nalog(self, self.st[str(i)]["entry_id"]))
         self.st_t.pack(fill="both", expand=True)
         redovi = []
         for x in r["data"]:
             kasni = (datetime.date.today() - datetime.date.fromisoformat(x["due_date"][:10])).days if x.get("due_date") and x["due_date"][:10] < den_s else 0
             redovi.append({"id": x["line_id"], "date": x["date"], "doc": x["doc_number"] or "", "konto": konto_t(x["account"]), "due": x["due_date"] or "",
-                           "kasni": kasni or "", "amount": den(x["amount"]), "matched": den(x["matched"]), "remaining": den(x["remaining"]), "label": x["label"],
+                           "kasni": kasni or "", "amount": den(x["amount"]), "matched": den(x["matched"]), "remaining": den(x["remaining"]), "fc": devizno(x), "label": x["label"],
                            "_tags": ("bad_row",) if kasni > 60 else ("warn_row",) if kasni else ()})
         self.st_t.set_rows(redovi)
         d = sum(float(x["remaining"]) for x in r["data"] if float(x["remaining"]) > 0)
@@ -136,7 +136,7 @@ class Screen(Screen):  # noqa: F811 — името го бара менито
             self.status("Ставките мора да се од спротивна страна.")
             return
         self.fetch(work=lambda: self.api.post("open-items/match", {"line_id": iz[0]["line_id"], "other_line_id": iz[1]["line_id"]}),
-                   done=lambda _r: (self.load(), self.status("Врзани.")), fail=self._padna)
+                   done=lambda r: (self.load(), self.status("Врзани." + (f" Курсната разлика е прокнижена во {r['entry']['label']}." if r.get("entry") else ""))), fail=self._padna)
 
     def _avto(self) -> None:
         if not self.partner:
@@ -144,13 +144,15 @@ class Screen(Screen):  # noqa: F811 — името го бара менито
             return
         po_konto: dict = {}
         for x in self.st.values():
-            po_konto.setdefault(x["account"]["id"], []).append([x["line_id"], round(float(x["remaining"]), 2)])
+            # Девизните се врзуваат по девизниот износ; денарската разлика ја книжи серверот.
+            v = x.get("currency") or ""
+            po_konto.setdefault((x["account"]["id"], v), []).append([x["line_id"], round(float((x["fc_remaining"] if v else x["remaining"]) or 0), 2)])
         parovi = []
-        for st in po_konto.values():
+        for (_k, v), st in po_konto.items():
             d, p = [x for x in st if x[1] > 0], [x for x in st if x[1] < 0]
             while d and p:
                 m = round(min(d[0][1], -p[0][1]), 2)
-                parovi.append({"line_id": d[0][0], "other_line_id": p[0][0], "amount": m})
+                parovi.append({"line_id": d[0][0], "other_line_id": p[0][0], **({} if v else {"amount": m})})
                 d[0][1], p[0][1] = round(d[0][1] - m, 2), round(p[0][1] + m, 2)
                 d, p = [x for x in d if x[1] > 0], [x for x in p if x[1] < 0]
         if not parovi:

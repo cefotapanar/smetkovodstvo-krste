@@ -131,6 +131,7 @@ final class Naplata
         $rows = DB::table('journal_lines as l')->join('journal_entries as e', 'e.id', '=', 'l.journal_entry_id')->join('accounts as a', 'a.id', '=', 'l.account_id')
             ->leftJoin('partners as p', 'p.id', '=', 'l.partner_id')
             ->where('e.firm_id', $firm->id)->where('e.status', 'posted')->where('e.year', (int) substr($naDen, 0, 4))->where('e.date', '<=', $naDen)->whereNotNull('l.currency')
+            ->where(fn ($q) => $q->where('a.code', 'like', '0%')->orWhere('a.code', 'like', '1%')->orWhere('a.code', 'like', '2%'))
             ->groupBy('l.account_id', 'a.code', 'a.name', 'l.partner_id', 'p.name', 'p.is_related', 'l.currency')
             ->selectRaw('l.account_id, a.code, a.name, l.partner_id, p.name as partner, p.is_related, l.currency, SUM(l.fc_amount) fc, SUM(l.debit) d, SUM(l.credit) c')->orderBy('a.code')->get();
         $out = [];

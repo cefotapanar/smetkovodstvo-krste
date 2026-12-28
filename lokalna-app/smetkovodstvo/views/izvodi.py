@@ -15,7 +15,7 @@ from ..ui import widgets
 from ..ui.stavki import Kolona, Stavki, za_server
 from .forma import RecordDialog
 from .nalozi import EkranOd, Forma, mesta
-from .osnova import OtvoreniStavki, Spisok, cisto, danes, den, id_, iznos, konto_t
+from .osnova import OtvoreniStavki, Spisok, cisto, danes, den, fmt_kurs, id_, iznos, konto_t
 
 F = widgets.Field
 RED = ["direction", "amount", "account_id", "partner_id", "cost_center_id", "match_line_id", "doc_number", "purpose", "code", "cp_name", "cp_account", "reference"]
@@ -45,7 +45,7 @@ class Screen(Spisok):
 
     def red(self, z):
         st = z["status_label"] + (f" — разлика {den(z['difference'])}" if float(z["difference"] or 0) else "")
-        return {**{k: z[k] for k in ("id", "date", "number", "bank_account")}, **{k: den(z[k]) for k in ("opening", "in", "out", "closing")}, "ns": z["unassigned"] or "", "status": st,
+        return {**{k: z[k] for k in ("id", "date", "number")}, "bank_account": z["bank_account"] + ("" if z["currency"] == "MKD" else f" ({z['currency']})"), **{k: den(z[k]) for k in ("opening", "in", "out", "closing")}, "ns": z["unassigned"] or "", "status": st,
                 "nalog": (z.get("entry") or {}).get("label", ""), "_tags": () if z["status"] == "posted" else ("bad_row",) if z["unassigned"] or float(z["difference"] or 0) else ("warn_row",)}
 
     def ime_zapis(self, z):
@@ -56,7 +56,7 @@ class Screen(Spisok):
                 {"key": "opis", "text": "Опис", "width": 260}, {"key": "code", "text": "Шифра", "width": 60}, {"key": "konto", "text": "Конто", "width": 230}, {"key": "partner", "text": "Клиент", "width": 180}, {"key": "doc", "text": "Документ", "width": 110}]
 
     def sodrzina(self, d):
-        return {"naslov": f"{self.ime_zapis(d)} · {d['bank_account']}", "opis": f"налог {d['entry']['label']}" if d.get("entry") else "", "status": d["status_label"],
+        return {"naslov": f"{self.ime_zapis(d)} · {d['bank_account']}", "opis": " · ".join(x for x in (f"налог {d['entry']['label']}" if d.get("entry") else "", f"износите се во {d['currency']}, курс {fmt_kurs(d['rate'])} — {d['rate_note']}" if d.get("rate_note") else "") if x), "status": d["status_label"],
                 "redovi": [{"iznos": iznos(r["amount"]) if r["direction"] == "in" else "", "out": iznos(r["amount"]) if r["direction"] == "out" else "", "strana": r.get("cp_name") or "", "opis": r.get("purpose") or "",
                             "code": r.get("code") or "", "konto": konto_t(r.get("account")) or "⚠ нераспределена", "partner": (r.get("partner") or {}).get("name", ""), "doc": r.get("doc_number") or "",
                             "_tags": () if r.get("account_id") else ("bad_row",)} for r in d["rows"]],
@@ -103,6 +103,7 @@ class Screen(Spisok):
     def _saldo(self, panel, _v) -> None:
         v = panel.get_values()
         s = panel.widgets["rows"]
+        s._panel = panel
         r = s.get()
         pr, od = (round(sum(float(x["amount"] or 0) for x in r if x["direction"] == n), 2) for n in ("in", "out"))
         raz = round(float(v["opening"] or 0) + pr - od - float(v["closing"] or 0), 2)
@@ -131,6 +132,10 @@ class Screen(Spisok):
             if k:
                 s.postavi("account_id", k["id"], f"{k['code']} {k['name']}")
 
+    def _valuta(self) -> str:
+        b = id_(self._st._panel.get_values()["bank_account_id"])
+        return next((x["currency"] for x in self.filtri.get("bank_accounts", []) if x["id"] == b), "MKD")
+
     def _otvoreni(self) -> None:
         s = self._st
         pid, ime, vk = s.vrednost("partner_id"), s.vars["partner_id"].get(), s.broj("amount")
@@ -140,10 +145,11 @@ class Screen(Spisok):
             return
 
         def zemi(stavki):
+            val = self._valuta()
             ost, novi = vk, []
             osnova = {**{k: s.vrednost(k) for k in ("direction", "purpose", "code", "cp_name", "cost_center_id")}, **s._dop, "partner_id": pid, "partner_id_ime": ime}
             for x in stavki:
-                zema = round(min(ost, abs(float(x["remaining"]))), 2)
+                zema = round(min(ost, abs(float(x["remaining"] if val == "MKD" else x["fc_remaining"]))), 2)
                 if zema <= 0:
                     break
                 novi.append({**osnova, "amount": zema, "account_id": x["account"]["id"], "account_id_ime": konto_t(x["account"]), "match_line_id": x["line_id"], "doc_number": x["doc_number"] or ""})
@@ -154,7 +160,7 @@ class Screen(Spisok):
             s.set(s._rows[:i] + novi + s._rows[i + 1:])
             s._javi()
         # Прилив затвора побарување (+), одлив обврска (−) — но се гледаат сите (аванси, поврат).
-        OtvoreniStavki(EkranOd(self.window), pid, f"{ime} · {'прилив' if nas == 'in' else 'одлив'} {den(vk)}", zemi)
+        OtvoreniStavki(EkranOd(self.window), pid, f"{ime} · {'прилив' if nas == 'in' else 'одлив'} {den(vk)}{'' if self._valuta() == 'MKD' else ' ' + self._valuta()}", zemi, valuta=self._valuta())
 
     def _pravilo(self) -> None:
         from .banka import pravilo_polinja

@@ -20,7 +20,7 @@ from ..format import broj, datum
 from ..ui import widgets, zbir as zbir_ui
 from ..ui.stavki import Kolona, Stavki, za_server
 from .nalozi import EkranOd, Forma, mesta
-from .osnova import OtvoreniStavki, PregledKontiranje, Spisok, VALUTI, danes, den, id_, iznos, konto_t
+from .osnova import OtvoreniStavki, PregledKontiranje, Spisok, VALUTI, danes, den, id_, iznos, konto_t, fmt_kurs
 from .rasporedi import Rasporedi, rev
 
 F = widgets.Field
@@ -57,10 +57,6 @@ def polinja_za(vid: str, kod: str, magacin: str = "") -> set:
     if vid == "work_order":
         return {"description", "stock", "cost"}
     return {"description", "account_id", "partner_id", "cost_center_id", "side", "base"}
-
-
-def fmt_kurs(v) -> str:
-    return broj(v, 4)
 
 
 def suma(rows, *kluchevi) -> float:

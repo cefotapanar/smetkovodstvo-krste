@@ -229,8 +229,8 @@
 
 | Рута | Дозвола | Што |
 |---|---|---|
-| `GET open-items?partner_id=*&account_id=&all=` | `cards` | `[{ line_id, label, date, account, doc_number, due_date, amount, matched, remaining }]` — без `all` само `remaining ≠ 0` |
-| `POST open-items/match` | `journal.write` | `{ line_id, other_line_id, amount }` — `amount` стандардно колку што може (помалиот остаток) |
+| `GET open-items?partner_id=*&account_id=&all=` | `cards` | `[{ line_id, label, date, account, doc_number, due_date, amount, matched, remaining, currency, fc_amount, fc_remaining }]` — без `all` само `remaining ≠ 0`; кај девизна ставка се врзува по `fc_remaining` |
+| `POST open-items/match` | `journal.write` | `{ line_id, other_line_id, amount }` — `amount` стандардно колку што може (помалиот остаток). Две ставки во иста валута → по девизниот износ, `amount` се игнорира; разликата се книжи и `entry: { id, label }` е налогот (инаку `null`) |
 | `DELETE open-items/match/{id}` | `journal.write` | отворање |
 
 Сторно автоматски ги отвора затворањата на оригиналот и го затвора оригиналот
@@ -273,7 +273,7 @@
 | `settlements` | `settlements` | исто | исто |
 | `inbox` | `inbox` | исто (сите видови што чекаат) + `return` · `arrange` | исто |
 | `bank-accounts` | `bank` | — | — |
-| `bank-statements` | `bank` | `preview` · `post` | `import` (MT940) |
+| `bank-statements` | `bank` | `preview` · `post` | `import` (MT940); износите се во валутата на сметката, `rate_note` кај девизна; изводот мора да е во иста валута со сметката |
 | `bank-rules` | `bank` | — | — |
 | `cash-desks` | `cash` | — | — |
 | `cash-vouchers` | `cash` | — | `preview-day` · `post-day` |

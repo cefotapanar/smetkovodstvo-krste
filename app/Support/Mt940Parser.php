@@ -58,7 +58,7 @@ class Mt940Parser
         }
 
         $st = [
-            'ref' => null, 'izvod_broj' => null, 'account' => null,
+            'ref' => null, 'izvod_broj' => null, 'account' => null, 'currency' => null,
             'date' => null, 'opening' => null, 'closing' => null,
             'entries' => [],
         ];
@@ -80,6 +80,7 @@ class Mt940Parser
                     $b = $this->parseBalance($val);
                     $st['opening'] = $b['amount'];
                     $st['date'] = $st['date'] ?? $b['date'];
+                    $st['currency'] = $b['currency'];
                     break;
                 case '62F':
                 case '62M':
@@ -110,11 +111,12 @@ class Mt940Parser
             return [
                 'dc' => $m[1],
                 'date' => $this->date6($m[2]),
+                'currency' => $m[3],
                 'amount' => $this->amount($m[4]),
             ];
         }
 
-        return ['dc' => null, 'date' => null, 'amount' => null];
+        return ['dc' => null, 'date' => null, 'currency' => null, 'amount' => null];
     }
 
     /** :61:2606180618D7635,00NMSC210054582930117//26-3000-04312 */

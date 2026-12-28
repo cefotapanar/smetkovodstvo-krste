@@ -545,16 +545,26 @@ class Prilozi(Prozorec):
             self.fetch(lambda: self.api.delete(f"attachments/{r['id']}"), lambda _r: self.vchitaj())
 
 
+def fmt_kurs(v) -> str:
+    return fmt.broj(v, 4)
+
+
+def devizno(x: dict) -> str:
+    """„−280,00 EUR“ — девизниот остаток на отворена ставка."""
+    f = float(x.get("fc_remaining") or 0)
+    return f"{den(f)} {x['currency']}" if f else ""
+
+
 class OtvoreniStavki(Prozorec):
     """Избор на отворени ставки на клиентот — за врзување уплата, компензација, налог за плаќање."""
 
-    def __init__(self, ekran, partner_id, ime: str, na_izbor, account_id=None):
+    def __init__(self, ekran, partner_id, ime: str, na_izbor, account_id=None, valuta: str = "MKD"):
         super().__init__(ekran, f"Отворени ставки — {ime}", 900, 460)
-        self.na_izbor = na_izbor
+        self.na_izbor, self.valuta = na_izbor, valuta
         self.t = widgets.DataTable(self.telo, [
             {"key": "date", "text": "Датум", "width": 85}, {"key": "doc", "text": "Документ", "width": 130}, {"key": "due", "text": "Доспева", "width": 85},
-            {"key": "konto", "text": "Конто", "width": 200}, {"key": "amount", "text": "Износ", "width": 110, "anchor": "e"},
-            {"key": "remaining", "text": "Отворено", "width": 110, "anchor": "e"}, {"key": "label", "text": "Налог", "width": 110}],
+            {"key": "konto", "text": "Конто", "width": 200 if valuta == "MKD" else 95}, {"key": "amount", "text": "Износ", "width": 110, "anchor": "e"},
+            {"key": "remaining", "text": "Отворено", "width": 110, "anchor": "e"}, *([{"key": "fc", "text": "Девизно", "width": 110, "anchor": "e"}] if valuta != "MKD" else []), {"key": "label", "text": "Налог", "width": 110}],
             height=12, selectmode="extended", on_activate=lambda _i: self.zemi())
         self.t.pack(fill="both", expand=True)
         self.kopce("Врзи избрани", self.zemi, "Glavno.TButton", "Ctrl или Shift за повеќе.")
@@ -562,11 +572,14 @@ class OtvoreniStavki(Prozorec):
         self.fetch(lambda: self.api.get("lookup/open-items", par), self._prikazi)
 
     def _prikazi(self, r) -> None:
+        # Плаќање во евра затвора само ставки во евра — по девизниот износ.
+        if self.valuta != "MKD":
+            r = {"data": [x for x in r["data"] if x.get("currency") == self.valuta and float(x["fc_remaining"] or 0)]}
         self.st = {str(x["line_id"]): x for x in r["data"]}
         self.t.set_rows([{"id": x["line_id"], "date": x["date"], "doc": x["doc_number"] or "", "due": x["due_date"] or "", "konto": konto_t(x["account"]),
-                          "amount": den(x["amount"]), "remaining": den(x["remaining"]), "label": x["label"]} for x in r["data"]])
+                          "amount": den(x["amount"]), "remaining": den(x["remaining"]), "fc": devizno(x), "label": x["label"]} for x in r["data"]])
         if not r["data"]:
-            ttk.Label(self.dolu, text="Клиентот нема отворени ставки.", style="Muted.TLabel").pack(side="left", padx=8)
+            ttk.Label(self.dolu, text="Клиентот нема отворени ставки" + (f" во {self.valuta}." if self.valuta != "MKD" else "."), style="Muted.TLabel").pack(side="left", padx=8)
 
     def zemi(self) -> None:
         iz = [self.st[i] for i in self.t.selected_ids() if i in self.st]

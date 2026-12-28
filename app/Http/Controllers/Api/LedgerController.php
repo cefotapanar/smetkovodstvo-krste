@@ -76,7 +76,7 @@ class LedgerController extends ApiController
         return response()->json(['data' => $items->list($firm, (int) $d['partner_id'], isset($d['account_id']) ? (int) $d['account_id'] : null, $request->boolean('all'))]);
     }
 
-    public function match(Request $request, OpenItems $items): JsonResponse
+    public function match(Request $request): JsonResponse
     {
         $d = $request->validate([
             'line_id'       => ['required', 'integer'],
@@ -84,9 +84,10 @@ class LedgerController extends ApiController
             'amount'        => ['nullable', 'numeric', 'decimal:0,2'],
         ]);
 
-        $m = $items->match(Firm::current(), $request->user(), (int) $d['line_id'], (int) $d['other_line_id'], isset($d['amount']) ? (string) $d['amount'] : null);
+        [$m, $e] = \App\Moduli\Devizi::vrzi(Firm::current(), $request->user(), (int) $d['line_id'], (int) $d['other_line_id'], isset($d['amount']) ? (string) $d['amount'] : null);
 
-        return response()->json(['match' => ['id' => $m->id, 'line_a_id' => $m->line_a_id, 'line_b_id' => $m->line_b_id, 'amount' => (float) $m->amount]], 201);
+        return response()->json(['match' => ['id' => $m->id, 'line_a_id' => $m->line_a_id, 'line_b_id' => $m->line_b_id, 'amount' => (float) $m->amount],
+            'entry' => $e ? ['id' => $e->id, 'label' => $e->label()] : null], 201);
     }
 
     public function unmatch(int $id): JsonResponse
