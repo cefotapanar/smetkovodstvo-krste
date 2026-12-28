@@ -273,15 +273,15 @@ final class Krste
         }
     }
 
-    /** Што се случило со документот во Крсте по преземањето — додека не е прокнижен. */
+    /** Што се случило со документот во Крсте по преземањето. По книжењето не би смеело — освен кај книжените пред да постои бравата. */
     public static function zabeleshka(Document $d): ?string
     {
-        $e = $d->status !== 'posted' && $d->status !== 'withdrawn' && self::ima() ? $d->erpRecord : null;
+        $e = $d->status !== 'withdrawn' && self::ima() ? $d->erpRecord : null;
 
         return match (true) {
             $e === null                  => null,
             $e->gone                     => 'тргнат во Крсте',
-            $e->hash !== $e->imported_hash => 'сменет во Крсте',
+            $e->hash !== $e->imported_hash => $d->status === 'posted' ? 'сменет во Крсте по книжењето' : 'сменет во Крсте',
             default                      => null,
         };
     }
@@ -290,8 +290,10 @@ final class Krste
     {
         $ima = ErpRecord::ofFirm($f)->where('kind', $vid)->get()->keyBy('external_id');
         $novi = [];
+        $dok = ! empty(self::VIDOVI[$vid]['doc']);
+        $knizeni = $dok ? Document::where('firm_id', $f->id)->where('kind', $vid)->where('source', 'erp')->where('status', 'posted')->pluck('id')->flip() : collect();
         foreach ($zapisi as $id => $r) {
-            $dok = ! empty(self::VIDOVI[$vid]['doc']);
+            $brava = $dok && ($r['state'] ?? '') === 'booked';
             $koristen = $dok || ($r['used'] ?? false);
             // Не се податок за записот: прва фактура не го прави клиентот „сменет“, состојбата таму — документот.
             unset($r['used'], $r['state']);
@@ -301,8 +303,13 @@ final class Krste
             if ($e === null) {
                 $novi[] = ['firm_id' => $f->id, 'kind' => $vid, 'external_id' => $id, 'label' => $ime, 'data' => json_encode($r, JSON_UNESCAPED_UNICODE),
                     'search' => ErpRecord::tekst($ime, $r), 'hash' => $h, 'offered' => $koristen || $vekje, 'created_at' => now(), 'updated_at' => now()];
-            } elseif ($e->hash !== $h || $e->gone || ($koristen && ! $e->offered)) {
-                $e->update(['data' => $r, 'hash' => $h, 'label' => $ime, 'gone' => false, 'offered' => $e->offered || $koristen]);
+                continue;
+            }
+            // Прокнижена, а во Крсте му ја смениле адресата на клиентот: отисокот е друг, износите се исти — не е „сменета“.
+            $samoKlient = $e->local_id !== null && $e->imported_hash !== $h && ($brava || $knizeni->has($e->local_id)) && self::istaBezKlient($e->imported_data, $r);
+            if ($samoKlient || $e->hash !== $h || $e->gone || ($koristen && ! $e->offered)) {
+                $e->update(['data' => $r, 'hash' => $h, 'label' => $ime, 'gone' => false, 'offered' => $e->offered || $koristen]
+                    + ($samoKlient ? ['imported_hash' => $h, 'imported_data' => $r] : []));
             }
         }
         foreach (array_chunk($novi, 200) as $d) {
@@ -312,6 +319,13 @@ final class Krste
         foreach ($nema->chunk(500) as $d) {
             ErpRecord::whereIn('id', $d)->update(['gone' => true]);
         }
+    }
+
+    private static function istaBezKlient(?array $a, array $b): bool
+    {
+        $bez = fn (array $d) => ['partner' => $d['partner']['id'] ?? null, 'hash' => null] + $d;
+
+        return $a !== null && $bez($a) == $bez($b);
     }
 
     // ── прегледи ────────────────────────────────────────────────────────────

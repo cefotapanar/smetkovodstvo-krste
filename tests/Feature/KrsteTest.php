@@ -388,6 +388,24 @@ class KrsteTest extends TestCase
         $this->assertSame('taken', $this->dok[2]['state']);
         \App\Models\PeriodLock::query()->delete();
 
+        // Сменета адреса на клиентот дава друг отисок, а фактурата е иста: не е „сменета“, и пак се заклучува со новиот.
+        $adresa = ['id' => 1, 'name' => 'Клиент 1', 'tax_id' => null, 'address' => 'Нова 5', 'country' => 'MK', 'is_foreign' => false];
+        foreach (['booked', 'taken'] as $i => $st) {
+            $this->f(1, ['partner' => ['city' => "Г$i"] + $adresa]);
+            $this->dok[1]['state'] = $st;
+            $this->as($u, $f)->postJson('/api/v1/krste/refresh', ['documents' => true])->assertJsonPath('kinds.2.changed', 0);
+            $this->assertSame('booked', $this->dok[1]['state']);
+        }
+        // Друг износ по книжењето (прокнижена пред бравата) мора да се види.
+        $sega = $this->dok[1];
+        $this->f(1, ['total' => 118, 'rows' => [['code' => 'goods', 'base' => 100, 'vat' => 18, 'tax_code' => 'И18']]]);
+        $this->dok[1]['state'] = 'taken';
+        $this->as($u, $f)->postJson('/api/v1/krste/refresh', ['documents' => true])->assertJsonPath('kinds.2.changed', 1);
+        $this->assertSame('сменет во Крсте по книжењето', $this->as($u, $f)->getJson('/api/v1/r/inbox?q=ИФ-2027-0001')->json('data.0.erp_note'));
+        $this->assertSame('taken', $this->dok[1]['state']);
+        $this->dok[1] = $sega;
+        Krste::osvezi($f, true);
+
         // Во живо: сторното тука оди, таму останува заклучена; повторното книжење пак поминува.
         $this->smeeVrati = false;
         $this->as($u, $f)->postJson('/api/v1/krste/refresh', ['documents' => true])->assertJsonPath('trial', false);
