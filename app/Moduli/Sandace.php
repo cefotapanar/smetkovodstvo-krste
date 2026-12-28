@@ -74,10 +74,7 @@ final class Sandace
     private static function partner(Firm $firm, array $p): Partner
     {
         $edb = preg_replace('/\D/', '', (string) ($p['tax_id'] ?? ''));
-        $n = null;
-        if (! empty($p['id'])) {
-            $n = Partner::where('firm_id', $firm->id)->where('erp_customer_id', (int) $p['id'])->first();
-        }
+        $n = empty($p['id']) ? null : Krste::partner($firm, (int) $p['id']);
         $n ??= $edb !== '' ? Partner::where('firm_id', $firm->id)->where('tax_id', $edb)->first() : null;
         $n ??= Partner::create(['firm_id' => $firm->id, 'name' => $p['name'] ?? 'Без име', 'tax_id' => $edb ?: null, 'address' => $p['address'] ?? null, 'city' => $p['city'] ?? null,
             'country' => $p['country'] ?? 'MK', 'is_person' => (bool) ($p['is_person'] ?? false), 'is_active' => true]);

@@ -157,7 +157,7 @@ class MainWindow(tk.Tk):
             # корисникот): горе, до „Програма“ и „Помош“.
             sistem = kaskada("Систем")
             for i, stavka in enumerate(nav.SISTEM):
-                if i == 3:
+                if i == 4:
                     sistem.add_separator()
                 sistem.add_command(label=stavka.label, command=lambda s=stavka: self._sistem(s))
 
@@ -709,7 +709,7 @@ class MainWindow(tk.Tk):
         self.nav.see(jazol)
         self.nav.focus(jazol)
         # ⚠ <<TreeviewSelect>> стигнува ДУРИ по враќањето одовде — кој веднаш потоа бара
-        # tekoven_ekran() (картичка на избраниот партнер) би го добил стариот екран.
+        # tekoven_ekran() (картичка на избраниот клиент) би го добил стариот екран.
         self._nav_sam = item.kluch if self.nav.selection() != (jazol,) else None
         self.nav.selection_set(jazol)
         self._open_screen(item)

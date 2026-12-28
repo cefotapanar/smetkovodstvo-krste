@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Картичка на конто и на партнер: почетно салдо, секоја ставка со тековно салдо, збир."""
+"""Картичка на конто и на клиент: почетно салдо, секоја ставка со тековно салдо, збир."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from .osnova import den, iznos, otvori_nalog
 
 
 def otvori(window, vid: str, zapis: dict) -> None:
-    """Картичката на избраното конто / партнер — од шифрарник, од друга картичка, од отворени ставки."""
+    """Картичката на избраното конто / клиент — од шифрарник, од друга картичка, од отворени ставки."""
     window.otvori_stavka(nav.po_kluch("karticka_konto" if vid == "konto" else "karticka_partner"))
     e = window.tekoven_ekran()
     if isinstance(e, Karticka) and e.vid == vid:
@@ -29,11 +29,11 @@ class Karticka(Screen):
         self.izbran: dict | None = None
         red = ttk.Frame(self)
         red.pack(fill="x", pady=(0, 8))
-        ttk.Label(red, text="Конто" if self.vid == "konto" else "Партнер").pack(side="left", padx=(0, 6))
+        ttk.Label(red, text="Конто" if self.vid == "konto" else "Клиент").pack(side="left", padx=(0, 6))
         self.pole = (KontoPole if self.vid == "konto" else KlientPole)(red, self.api, on_pick=self._izbor, width=44)
         self.pole.pack(side="left")
         if self.vid == "konto":
-            ttk.Label(red, text="партнер").pack(side="left", padx=(12, 6))
+            ttk.Label(red, text="клиент").pack(side="left", padx=(12, 6))
             self.partner = None
             self.pole2 = KlientPole(red, self.api, on_pick=self._izbor2, width=28)
             self.pole2.pack(side="left")
@@ -53,11 +53,11 @@ class Karticka(Screen):
         if self.vid == "partner":
             posebni.append(("⏳ Отворени ставки", self._otvoreni, "Што не е платено и врзување на уплати."))
         widgets.grupa_kopcinja(k, posebni)
-        self.naslov_l = ttk.Label(self, text="Избери " + ("конто." if self.vid == "konto" else "партнер."), style="Muted.TLabel")
+        self.naslov_l = ttk.Label(self, text="Избери " + ("конто." if self.vid == "konto" else "клиент."), style="Muted.TLabel")
         self.naslov_l.pack(anchor="w", pady=(0, 4))
         self.zbir = ZbirBlok(self)
         self.zbir.pack(side="bottom", fill="x", pady=(8, 0))
-        drugo = {"key": "drugo", "text": "Партнер" if self.vid == "konto" else "Конто", "width": 210}
+        drugo = {"key": "drugo", "text": "Клиент" if self.vid == "konto" else "Конто", "width": 210}
         self.t = widgets.DataTable(self, [
             {"key": "date", "text": "Датум", "width": 85}, {"key": "label", "text": "Налог", "width": 110}, {"key": "doc", "text": "Документ", "width": 130}, drugo,
             {"key": "description", "text": "Опис", "width": 260}, {"key": "debit", "text": "Должи", "width": 115, "anchor": "e"},
@@ -145,5 +145,5 @@ class Konto(Karticka):
 
 
 class Partner(Karticka):
-    naslov = "Картичка на партнер"
+    naslov = "Картичка на клиент"
     vid = "partner"

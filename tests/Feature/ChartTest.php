@@ -110,7 +110,7 @@ class ChartTest extends TestCase
         $id = $this->as($user, $firm)->postJson('/api/v1/partners', ['name' => 'Купувач ДОО', 'tax_id' => '4030000000123', 'country' => 'mk'])
             ->assertCreated()->assertJsonPath('partner.country', 'MK')->json('partner.id');
         $this->as($user, $firm)->postJson('/api/v1/partners', ['name' => 'Друг', 'tax_id' => '4030000000123'])
-            ->assertStatus(422)->assertJsonPath('errors.tax_id.0', 'Партнер со овој ЕДБ веќе постои.');
+            ->assertStatus(422)->assertJsonPath('errors.tax_id.0', 'Клиент со овој ЕДБ веќе постои.');
         $this->as($user, $firm)->putJson("/api/v1/partners/$id", ['name' => 'Купувач ДОО Скопје', 'tax_id' => '4030000000123'])->assertOk();
 
         $this->as($user, $firm)->getJson('/api/v1/partners?q=Скопје')->assertJsonPath('meta.total', 1);

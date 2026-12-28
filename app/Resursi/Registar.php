@@ -27,6 +27,7 @@ final class Registar
         'tax-codes'         => [DanocnaSifra::class],
         'posting-accounts'  => [KontoShema::class],
         'filings'           => [Podneseni::class],
+        'items'             => [Artikl::class],
         'audit'             => [DnevnikNaDejstva::class],
     ];
 

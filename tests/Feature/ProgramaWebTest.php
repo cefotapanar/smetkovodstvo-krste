@@ -23,8 +23,8 @@ class ProgramaWebTest extends TestCase
         $a = $this->makeSuper();
         $u = $this->makeUser();
         $this->actingAs($a)->get('/')->assertOk()->assertDontSee('Мигрирај');
-        // Последната е повторлива (само додава податоци), па пробата навистина ја пушта.
-        DB::table('migrations')->where('migration', SchemaState::head())->delete();
+        // Оваа е повторлива (само додава податоци), па пробата навистина ја пушта.
+        DB::table('migrations')->where('migration', '2026_12_27_100300_seed_module_defaults')->delete();
         SchemaState::flushMemo();
 
         $this->actingAs($u)->get('/')->assertOk()->assertSee('Базата чека 1 измена')->assertDontSee('Мигрирај');

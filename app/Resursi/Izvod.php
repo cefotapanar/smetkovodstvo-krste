@@ -63,7 +63,7 @@ class Izvod extends Resurs
     public function attributes(): array
     {
         return ['bank_account_id' => 'банкарска сметка', 'number' => 'број на извод', 'date' => 'датум', 'opening' => 'почетна состојба', 'closing' => 'крајна состојба',
-            'rows' => 'ставки', 'rows.*.amount' => 'износ', 'rows.*.direction' => 'насока', 'rows.*.account_id' => 'конто', 'rows.*.partner_id' => 'партнер'];
+            'rows' => 'ставки', 'rows.*.amount' => 'износ', 'rows.*.direction' => 'насока', 'rows.*.account_id' => 'конто', 'rows.*.partner_id' => 'клиент'];
     }
 
     public function save(array $data, User $u, ?Model $m): Model

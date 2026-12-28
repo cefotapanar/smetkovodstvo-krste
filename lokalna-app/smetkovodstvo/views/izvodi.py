@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Изводи: увоз на MT940 (или рачно), распределба по конто и партнер, врзување со
+Изводи: увоз на MT940 (или рачно), распределба по конто и клиент, врзување со
 фактура, книжење. Правилата (Пари → Правила за изводи) ја распределуваат провизијата,
 ДДВ-то, платите… уште при увозот; црвените ставки чекаат човек.
 """
@@ -53,7 +53,7 @@ class Screen(Spisok):
 
     def koloni_sodrzina(self):
         return [{"key": "iznos", "text": "Прилив", "width": 110, "anchor": "e"}, {"key": "out", "text": "Одлив", "width": 110, "anchor": "e"}, {"key": "strana", "text": "Страна", "width": 210},
-                {"key": "opis", "text": "Опис", "width": 260}, {"key": "code", "text": "Шифра", "width": 60}, {"key": "konto", "text": "Конто", "width": 230}, {"key": "partner", "text": "Партнер", "width": 180}, {"key": "doc", "text": "Документ", "width": 110}]
+                {"key": "opis", "text": "Опис", "width": 260}, {"key": "code", "text": "Шифра", "width": 60}, {"key": "konto", "text": "Конто", "width": 230}, {"key": "partner", "text": "Клиент", "width": 180}, {"key": "doc", "text": "Документ", "width": 110}]
 
     def sodrzina(self, d):
         return {"naslov": f"{self.ime_zapis(d)} · {d['bank_account']}", "opis": f"налог {d['entry']['label']}" if d.get("entry") else "", "status": d["status_label"],
@@ -113,17 +113,17 @@ class Screen(Spisok):
     def _lenta(self, c) -> Stavki:
         s = self._st = Stavki(c, self.window, [
             Kolona("direction", "Насока", "combo", 65, values=[("in", "Прилив"), ("out", "Одлив")], chars=8), Kolona("amount", "Износ", "money", 105, required=True),
-            Kolona("account_id", "Конто", "konto", 200), Kolona("partner_id", "Партнер", "klient", 170), Kolona("doc_number", "Документ", "text", 95, chars=13),
+            Kolona("account_id", "Конто", "konto", 200), Kolona("partner_id", "Клиент", "klient", 170), Kolona("doc_number", "Документ", "text", 95, chars=13),
             Kolona("cp_name", "Страна (од банката)", "text", 170, red=1, chars=24), Kolona("purpose", "Опис", "text", 210, red=1, chars=30), Kolona("code", "Шифра", "text", 50, red=1, chars=6),
             Kolona("cost_center_id", "Место на трошок", "combo", 100, values=mesta(self.window), red=1, chars=18)],
             visina=11, po_pole=self._po_pole, kopcinja=[
-                ("⏳ Отворени ставки…", self._otvoreni, "Неплатените фактури на партнерот — ставката се врзува со избраната; повеќе избрани ја делат ставката."),
+                ("⏳ Отворени ставки…", self._otvoreni, "Неплатените фактури на клиентот — ставката се врзува со избраната; повеќе избрани ја делат ставката."),
                 ("🧭 Запамети како правило", self._pravilo, "Иста страна → исто конто при секој следен увоз.")])
         s.oznaka = lambda r: "" if r.get("account_id") else "bad_row"
         return s
 
     def _po_pole(self, s, kluch, z=None) -> None:
-        # Партнер без конто: прилив е од купувач, одлив кон добавувач (странските имаат свои конта).
+        # Клиент без конто: прилив е од купувач, одлив кон добавувач (странските имаат свои конта).
         if kluch == "partner_id" and z and not s.vrednost("account_id"):
             dom = (z.get("country") or "MK") == "MK"
             sifra = ("120" if dom else "121") if s.vrednost("direction") == "in" else ("220" if dom else "221")
@@ -136,7 +136,7 @@ class Screen(Spisok):
         pid, ime, vk = s.vrednost("partner_id"), s.vars["partner_id"].get(), s.broj("amount")
         nas = s.vrednost("direction")
         if not pid or not vk:
-            s._poraka("Во лентата мора да има износ и партнер — избери ставка и „Измени (F2)“.")
+            s._poraka("Во лентата мора да има износ и клиент — избери ставка и „Измени (F2)“.")
             return
 
         def zemi(stavki):

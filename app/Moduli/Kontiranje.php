@@ -327,7 +327,7 @@ final class Kontiranje
     private function partnerKonto(string $kind, string $slot): int
     {
         if (! $this->d->partner_id) {
-            throw ValidationException::withMessages(['partner_id' => 'Документот нема партнер.']);
+            throw ValidationException::withMessages(['partner_id' => 'Документот нема клиент.']);
         }
 
         return $this->konto($kind, match (true) {
@@ -396,7 +396,7 @@ final class Kontiranje
             $this->lines = $prva ? [$key => $l] + $this->lines : $this->lines + [$key => $l];
         }
         $this->lines[$key][$strana === 'D' ? 'debit' : 'credit'] += $iznos;
-        // Девизната страна на партнерот — за курсни разлики на крај на година.
+        // Девизната страна на клиентот — за курсни разлики на крај на година.
         if ($partner && $this->d->currency !== 'MKD' && (float) $this->d->rate > 0) {
             $this->lines[$key]['currency'] = $this->d->currency;
             $neto = $this->lines[$key]['debit'] - $this->lines[$key]['credit'];

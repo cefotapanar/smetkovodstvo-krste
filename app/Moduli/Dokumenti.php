@@ -111,7 +111,7 @@ final class Dokumenti
         }, 3);
     }
 
-    /** Ист број од ист партнер — најчестата причина за двојно книжена фактура. */
+    /** Ист број од ист клиент — најчестата причина за двојно книжена фактура. */
     public static function dvojnik(Firm $firm, string $kind, ?string $number, ?int $partnerId, ?int $bez = null): ?Document
     {
         if (! $number || ! in_array(Vidovi::grupa($kind), ['prodazba', 'nabavka'], true)) {

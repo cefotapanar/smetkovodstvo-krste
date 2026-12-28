@@ -79,6 +79,6 @@ final class DdvIzvestai
             ->orderBy('t.out_base')->orderBy('v.tax_date')->get(['p.name', 'p.tax_id', 'v.doc_number', 'v.tax_date', 'v.base', 'v.vat', 't.out_base'])
             ->map(fn ($x) => ['vid' => (int) $x->out_base === 11 ? 'Извршен' : 'Примен', 'partner' => $x->name, 'edb' => $x->tax_id, 'doc' => $x->doc_number, 'date' => substr($x->tax_date, 0, 10), 'base' => (float) $x->base, 'vat' => (float) $x->vat])->all();
 
-        return (new Opis('Промет по член 32-а од ЗДДВ', $p['period']))->del([['vid', 'Промет'], ['partner', 'Партнер'], ['edb', 'ЕДБ'], ['doc', 'Фактура'], ['date', 'Датум', 'date'], ['base', 'Основа', 'money'], ['vat', 'ДДВ', 'money']], $r);
+        return (new Opis('Промет по член 32-а од ЗДДВ', $p['period']))->del([['vid', 'Промет'], ['partner', 'Клиент'], ['edb', 'ЕДБ'], ['doc', 'Фактура'], ['date', 'Датум', 'date'], ['base', 'Основа', 'money'], ['vat', 'ДДВ', 'money']], $r);
     }
 }

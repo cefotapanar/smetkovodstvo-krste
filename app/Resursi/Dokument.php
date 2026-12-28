@@ -111,10 +111,10 @@ class Dokument extends Resurs
 
     public function attributes(): array
     {
-        return ['kind' => 'вид', 'number' => 'број', 'date' => 'датум', 'tax_date' => 'датум за ДДВ', 'due_date' => 'доспевање', 'partner_id' => 'партнер',
+        return ['kind' => 'вид', 'number' => 'број', 'date' => 'датум', 'tax_date' => 'датум за ДДВ', 'due_date' => 'доспевање', 'partner_id' => 'клиент',
             'currency' => 'валута', 'rate' => 'курс', 'description' => 'опис', 'rows' => 'ставки', 'rows.*.code' => 'вид ставка', 'rows.*.account_id' => 'конто',
             'rows.*.tax_code_id' => 'даночна шифра', 'rows.*.base' => 'основица', 'rows.*.vat' => 'ДДВ', 'rows.*.cost' => 'набавна вредност',
-            'rows.*.shelf' => 'малопродажна вредност', 'rows.*.shelf_vat' => 'вкалкулиран ДДВ', 'rows.*.partner_id' => 'партнер', 'rows.*.cost_center_id' => 'место на трошок'];
+            'rows.*.shelf' => 'малопродажна вредност', 'rows.*.shelf_vat' => 'вкалкулиран ДДВ', 'rows.*.partner_id' => 'клиент', 'rows.*.cost_center_id' => 'место на трошок'];
     }
 
     public function save(array $data, User $u, ?Model $m): Model

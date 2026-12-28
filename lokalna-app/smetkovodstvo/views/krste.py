@@ -1,0 +1,268 @@
+# -*- coding: utf-8 -*-
+"""
+Преземи од Крсте: по вид (Клиенти, Артикли…) што е ново и што е сменето во Управник
+КРСТЕ, и увоз со еден клик. Ништо не влегува само — додека не се кликне, само се нуди.
+"""
+
+from __future__ import annotations
+
+import datetime
+import tkinter as tk
+from tkinter import ttk
+
+from ..ui import krste, nav, theme, widgets
+from .artikli import VIDOVI, stapka
+from .base import Screen
+
+SOSTOJBI = [("new", "Нови"), ("changed", "Сменети"), ("rest", "Без документи"), ("skipped", "Прескокнати"), ("imported", "Преземени")]
+
+KOLONI = {
+    "customer": [{"key": "name", "text": "Назив", "width": 320}, {"key": "tax_id", "text": "ЕДБ", "width": 130}, {"key": "city", "text": "Град", "width": 130},
+                 {"key": "country", "text": "Земја", "width": 55}, {"key": "vid", "text": "Вид", "width": 85}, {"key": "note", "text": "Забелешка", "width": 330}],
+    "item": [{"key": "code", "text": "Шифра", "width": 90}, {"key": "name", "text": "Назив", "width": 420}, {"key": "unit", "text": "Мерка", "width": 60},
+             {"key": "ddv", "text": "ДДВ", "width": 55, "anchor": "e"}, {"key": "vid", "text": "Вид", "width": 90}, {"key": "category", "text": "Категорија", "width": 170},
+             {"key": "note", "text": "Забелешка", "width": 220}],
+}
+
+
+class Screen(Screen):  # noqa: F811
+    naslov = "Преземи од Крсте"
+
+    def build(self) -> None:
+        self.vid = self.window.kesh.pop("krste_vid", None) or "customer"
+        self.strana = 1
+        self.s: dict = {}
+        self._prasha = self._probano = False
+        self.pis = self.window.smee("partners.write")
+        gore = ttk.Frame(self)
+        gore.pack(fill="x", pady=(0, 8))
+        self.karti = ttk.Frame(gore)
+        self.karti.pack(side="left")
+        desno = ttk.Frame(gore)
+        desno.pack(side="right", anchor="n")
+        self.proveri_k = ttk.Button(desno, text="Провери сега", command=self.proveri)
+        if self.pis:
+            self.proveri_k.pack(anchor="e")
+        self.koga = ttk.Label(desno, text="", style="Small.TLabel")
+        self.koga.pack(anchor="e", pady=(4, 0))
+        self.greshka = ttk.Label(self, text="", style="Error.TLabel")
+
+        self.red = ttk.Frame(self)
+        self.red.pack(fill="x", pady=(0, 8))
+        self.site_k = ttk.Button(self.red, text="", style="Glavno.TButton", command=self.uvezi_site)
+        self.izbrani_k = ttk.Button(self.red, text="Увези избрани", command=self.uvezi_izbrani)
+        self.preskokni_k = ttk.Button(self.red, text="", command=self.preskokni)
+        if self.pis:
+            for k in (self.site_k, self.izbrani_k, self.preskokni_k):
+                k.pack(side="left", padx=(0, 6))
+        widgets.opis(self.izbrani_k, "Само означените редови. Ctrl или Shift + клик за повеќе.")
+        widgets.opis(self.preskokni_k, lambda: "Повторно да се нуди за увоз." if self.sostojba() == "skipped" else "Не ми треба — да не се нуди повеќе. Може да се врати од „Прескокнати“.")
+        self.napred = ttk.Button(self.red, text="▶", width=3, command=lambda: self._na_strana(1))
+        self.napred.pack(side="right")
+        self.str_l = ttk.Label(self.red, text="", style="Small.TLabel")
+        self.str_l.pack(side="right", padx=6)
+        self.nazad = ttk.Button(self.red, text="◀", width=3, command=lambda: self._na_strana(-1))
+        self.nazad.pack(side="right", padx=(10, 0))
+        self.baraj = widgets.SearchBox(self.red, on_change=lambda _t: self._odnovo(), placeholder="Барај", width=22)
+        self.baraj.pack(side="right", padx=(10, 0))
+        self.sost = ttk.Combobox(self.red, state="readonly", width=22)
+        self.sost.pack(side="right")
+        self.sost.bind("<<ComboboxSelected>>", lambda _e: self._odnovo())
+        ttk.Label(self.red, text="Прикажи").pack(side="right", padx=(10, 4))
+        self.t_ramka = ttk.Frame(self)
+        self.t_ramka.pack(fill="both", expand=True)
+        self.tabela = None
+        self._tabela()
+        self.vrzi_taster("<F5>", lambda _e: self.load())
+
+    # ── избор ───────────────────────────────────────────────────────────────
+
+    def sostojba(self) -> str:
+        i = self.sost.current()
+        return SOSTOJBI[i][0] if i >= 0 else "new"
+
+    def _broj(self, st: str) -> int:
+        return next((k[st] for k in self.s.get("kinds") or [] if k["key"] == self.vid), 0)
+
+    def izberi_vid(self, vid: str) -> None:
+        self.window.kesh.pop("krste_vid", None)
+        if vid != self.vid:
+            self.vid = vid
+            self._tabela()
+            self._nacrtaj()
+            self._pocetna_sostojba()
+            self._odnovo()
+
+    def _pocetna_sostojba(self) -> None:
+        """Кога нови нема, а сменети има — веднаш тие, не празна листа."""
+        self.sost.current(1 if not self._broj("new") and self._broj("changed") else 0)
+
+    def _odnovo(self) -> None:
+        self.strana = 1
+        self._kopcinja()
+        self._redovi()
+
+    def _na_strana(self, n: int) -> None:
+        self.strana += n
+        self._redovi()
+
+    def _tabela(self) -> None:
+        if self.tabela is not None:
+            self.tabela.destroy()
+        self.tabela = widgets.DataTable(self.t_ramka, columns=KOLONI[self.vid], height=20, selectmode="extended", on_select=lambda _i: self._kopcinja())
+        self.tabela.pack(fill="both", expand=True)
+
+    # ── податоци ────────────────────────────────────────────────────────────
+
+    def pri_vrakjanje(self) -> None:
+        self.osvezi_tivko()
+
+    def load(self) -> None:
+        self.fetch(work=lambda: self.api.get("krste"), done=self._sostojba_stigna, posleden="sostojba")
+
+    def _sostojba_stigna(self, s: dict) -> None:
+        prvo = not self.s
+        self.s = s
+        if not s["connected"]:
+            self._nema_vrska()
+            return
+        self._nacrtaj()
+        if prvo:
+            self._pocetna_sostojba()
+        self._kopcinja()
+        self._redovi()
+        # Еднаш по отворање: паднато Крсте не смее да се прашува во круг.
+        if self.pis and krste.zastareno(s) and not self._probano:
+            self.proveri()
+
+    def _nema_vrska(self) -> None:
+        for w in self.winfo_children():
+            w.destroy()
+        ttk.Label(self, text="Врската со Управник КРСТЕ не е поставена.", style="Head.TLabel").pack(anchor="w", pady=(20, 6))
+        if self.window.is_super:
+            ttk.Button(self, text="Постави врска", style="Glavno.TButton", command=lambda: self.window.otvori_stavka(nav.po_kluch("s_krste"))).pack(anchor="w")
+        else:
+            ttk.Label(self, text="Ја поставува главниот администратор: Систем → Врска со Крсте.", style="Muted.TLabel").pack(anchor="w")
+        # Веќе нема што да се освежува во овој екран; следното отворање го гради одново.
+        self.load = lambda: None
+
+    def proveri(self) -> None:
+        if self._prasha:
+            return
+        self._prasha = self._probano = True
+        self.proveri_k.configure(state="disabled")
+        self.koga.configure(text="Проверувам во Крсте…")
+        self.fetch(work=lambda: self.api.post("krste/refresh", timeout=120), done=self._provereno, fail=self._padna)
+
+    def _provereno(self, s: dict) -> None:
+        self._prasha = False
+        self.proveri_k.configure(state="normal")
+        self._sostojba_stigna(s)
+
+    def _padna(self, e) -> None:
+        self._prasha = False
+        self.proveri_k.configure(state="normal")
+        if not hasattr(e, "first"):
+            self._nacrtaj()
+            self.window.handle_api_error(e)
+            return
+        self.s["last_error"] = e.first()
+        self._nacrtaj()
+
+    def _redovi(self) -> None:
+        p = {"status": self.sostojba(), "page": str(self.strana)}
+        if self.baraj.get():
+            p["q"] = self.baraj.get()
+        vid = self.vid
+        self.fetch(work=lambda: self.api.get(f"krste/{vid}", p), done=lambda r: vid == self.vid and self._prikazi(r), posleden="lista")
+
+    def _prikazi(self, r: dict) -> None:
+        m = r["meta"]
+        if not r["data"] and m["last_page"] < self.strana:      # увезена е цела последна страна
+            self.strana = m["last_page"]
+            self._redovi()
+            return
+        red = []
+        for z in r["data"]:
+            d = {k: "" if v is None else v for k, v in z["data"].items()}
+            d.update(id=z["id"], note=z["note"] + (" · избришан во Крсте" if z["gone"] else ""))
+            if self.vid == "customer":
+                d["vid"] = "Физичко" if z["data"].get("is_person") else "Правно"
+            else:
+                d.update(vid=VIDOVI.get(d["kind"], d["kind"]), ddv=stapka(d["vat_rate"]))
+            red.append(d)
+        izbrani = self.tabela.selected_ids()
+        self.tabela.set_rows(red, zadrzi=True)
+        self.tabela.select_ids(izbrani)     # тивкото освежување не смее да го изгуби изборот
+        self.str_l.configure(text=f"{(m['page'] - 1) * m['per_page'] + 1 if red else 0}–{(m['page'] - 1) * m['per_page'] + len(red)} од {m['total']}")
+        self.nazad.configure(state="normal" if m["page"] > 1 else "disabled")
+        self.napred.configure(state="normal" if m["page"] < m["last_page"] else "disabled")
+        self._kopcinja()
+
+    # ── приказ ──────────────────────────────────────────────────────────────
+
+    def _nacrtaj(self) -> None:
+        C, Fo = theme.C, theme.FONTS
+        for w in self.karti.winfo_children():
+            w.destroy()
+        for k in self.s.get("kinds") or []:
+            izbran = k["key"] == self.vid
+            f = tk.Frame(self.karti, bg=C["surface"], highlightthickness=2, highlightbackground=C["accent"] if izbran else C["border"], cursor="hand2")
+            f.pack(side="left", padx=(0, 10))
+            opis = (f"{k['new']} нови" if k["new"] else "нема нови") + (f"  ·  {k['changed']} сменети" if k["changed"] else "")
+            for t, boja, font, pady in ((f"{nav.po_kluch(k['screen']).ikona}  {k['label']}", C["fg"], Fo["podnaslov"], (9, 0)),
+                                        (opis, C["accent"] if k["new"] or k["changed"] else C["muted"], Fo["bold"], (2, 9))):
+                l = tk.Label(f, text=t, bg=C["surface"], fg=boja, font=font, anchor="w", width=22)
+                l.pack(fill="x", padx=14, pady=pady)
+                l.bind("<Button-1>", lambda _e, v=k["key"]: self.izberi_vid(v))
+            f.bind("<Button-1>", lambda _e, v=k["key"]: self.izberi_vid(v))
+        i = max(0, self.sost.current())
+        self.sost.configure(values=[f"{t} ({self._broj(st)})" for st, t in SOSTOJBI])
+        self.sost.current(i)
+        t = self.s.get("last_sync_at")
+        self.koga.configure(text="Проверено " + datetime.datetime.fromisoformat(t).astimezone().strftime("%d.%m.%Y %H:%M") if t else "Уште не е проверено")
+        self.greshka.pack_forget()
+        if self.s.get("last_error"):
+            self.greshka.configure(text=f"⚠ {self.s['last_error']}")
+            self.greshka.pack(anchor="w", pady=(0, 6), before=self.red)
+
+    def _kopcinja(self) -> None:
+        st = self.sostojba()
+        n, izb = self._broj(st), len(self.tabela.selected_ids())
+        smee = st in ("new", "changed")
+        self.site_k.configure(text=("⬇ Увези " + krste.broj(self.vid, n) if st == "new" else "⬇ Освежи " + krste.broj(self.vid, n, True)) if smee and n else "⬇ Нема што да се увезе" if smee else "⬇ Увези сите",
+                              state="normal" if smee and n else "disabled")
+        self.izbrani_k.configure(text=("Освежи избрани" if st == "changed" else "Увези избрани") + (f" ({izb})" if izb else ""), state="normal" if izb and st != "imported" else "disabled")
+        self.preskokni_k.configure(text="Врати" if st == "skipped" else "Прескокни", state="normal" if izb and st in ("new", "rest", "skipped") else "disabled")
+
+    # ── дејства ─────────────────────────────────────────────────────────────
+
+    def uvezi_site(self) -> None:
+        self._uvezi(None)
+
+    def uvezi_izbrani(self) -> None:
+        self._uvezi([int(i) for i in self.tabela.selected_ids()])
+
+    def _uvezi(self, ids) -> None:
+        telo = {"status": self.sostojba(), **({} if ids is None else {"ids": ids})}
+        vid = self.vid
+        for k in (self.site_k, self.izbrani_k, self.preskokni_k):
+            k.configure(state="disabled")      # втор клик додека трае
+        self.status("Увезувам…")
+
+        def gotovo(r):
+            self.status(r["message"])
+            self.load()
+            if r["errors"]:
+                widgets.info(self.window, r["message"] + "\n\n" + "\n".join(f"• {x['label']}: {x['message']}" for x in r["errors"][:15]), "Преземање")
+
+        self.fetch(work=lambda: self.api.post(f"krste/{vid}/import", telo, timeout=300), done=gotovo, fail=self._ne_uspea)
+
+    def preskokni(self) -> None:
+        ids, vid, da = [int(i) for i in self.tabela.selected_ids()], self.vid, self.sostojba() != "skipped"
+        self.fetch(work=lambda: self.api.post(f"krste/{vid}/skip", {"ids": ids, "skip": da}), done=lambda r: (self.status(r["message"]), self.load()), fail=self._ne_uspea)
+
+    def _ne_uspea(self, e) -> None:
+        self.status("")
+        self._kopcinja()
+        self.window.handle_api_error(e)

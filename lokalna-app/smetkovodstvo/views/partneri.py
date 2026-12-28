@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Партнери — и формата што ја отвораат „+ Креирај“ / „✎ Измени“ до полето во документ."""
+"""Клиенти — и формата што ја отвораат „+ Креирај“ / „✎ Измени“ до полето во документ."""
 
 from __future__ import annotations
 
@@ -12,13 +12,14 @@ F = widgets.Field
 
 def polinja() -> list:
     return [
-        F("name", "Назив", col=8, required=True), F("tax_id", "ЕДБ", col=4, chars=16, help="13 цифри; за странски партнер — празно."),
+        F("name", "Назив", col=8, required=True), F("tax_id", "ЕДБ", col=4, chars=16, help="13 цифри; за странски клиент — празно."),
+        F("full_name", "Полн назив", col=12),
         F("address", "Адреса", col=6), F("city", "Град", col=3), F("country", "Земја", col=3, chars=5, uppercase=True,
-                                                                   help="Двобуквена ознака: MK, RS, DE… Друго од MK → конта за странство и без домашен ДДВ."),
+                                                                   help="Двобуквена ознака: MK, RS, DE… Друго од MK → конта за странство и без домашен ДДВ. XX = странски, земјата не е внесена."),
         F("phone", "Телефон", col=3), F("email", "Е-пошта", col=4), F("contact", "Лице за контакт", col=5),
         F("payment_days", "Рок на плаќање (дена)", kind="int", col=3, chars=6), F("is_person", "Физичко лице", kind="check", col=3),
         F("is_related", "Поврзано лице", kind="check", col=3, help="Законски се следи на посебни конта и во белешките."), F("is_active", "Активен", kind="check", col=3),
-        F("accounts", "Жиро сметки (по една во ред)", kind="memo", height=3, help="По нив изводот го препознава партнерот."),
+        F("accounts", "Жиро сметки (по една во ред)", kind="memo", height=3, help="По нив изводот го препознава клиентот."),
     ]
 
 
@@ -44,17 +45,17 @@ def _forma(roditel, api, p: dict | None, naslov: str, ime: str = "") -> dict | N
 
 
 def nov_klient(roditel, window, ime: str = "") -> dict | None:
-    return _forma(roditel, window.client, None, "Нов партнер", ime)
+    return _forma(roditel, window.client, None, "Нов клиент", ime)
 
 
 def uredi_klient(roditel, window, pid, po_zapis) -> None:
-    p = _forma(roditel, window.client, window.client.get(f"partners/{pid}")["data"], "Измени партнер")
+    p = _forma(roditel, window.client, window.client.get(f"partners/{pid}")["data"], "Измени клиент")
     if p:
         po_zapis(p)
 
 
 class Screen(Spisok):
-    naslov = "Партнери"
+    naslov = "Клиенти"
     pateka = "partners"
     dozvola = "partners"
     prilog = "partner"
@@ -69,7 +70,7 @@ class Screen(Spisok):
                 "smetki": ", ".join(z.get("accounts") or []), "_tags": () if z["is_active"] else ("neaktiven",)}
 
     def posebni(self):
-        return [("👤 Картичка", self.karticka, "Сите книжења со партнерот.")] if self.window.smee("cards") else []
+        return [("👤 Картичка", self.karticka, "Сите книжења со клиентот.")] if self.window.smee("cards") else []
 
     def karticka(self) -> None:
         z = self.zapis()
@@ -88,4 +89,4 @@ class Screen(Spisok):
         return telo(d)
 
     def naslov_forma(self, z):
-        return "Нов партнер" if z is None else f"Измени — {z['name']}"
+        return "Нов клиент" if z is None else f"Измени — {z['name']}"

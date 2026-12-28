@@ -47,7 +47,7 @@ def konto_polje(api, kluch: str = "account_id", natpis: str = "Конто", col:
     return [F(kluch, "", kind="hidden"), F(kluch + "_t", natpis, kind="konto", col=col, id_key=kluch, api=api, **k)]
 
 
-def partner_polje(api, kluch: str = "partner_id", natpis: str = "Партнер", col: int = 6, **k) -> list:
+def partner_polje(api, kluch: str = "partner_id", natpis: str = "Клиент", col: int = 6, **k) -> list:
     return [F(kluch, "", kind="hidden"), F(kluch + "_t", natpis, kind="klient", col=col, id_key=kluch, api=api, **k)]
 
 
@@ -67,7 +67,7 @@ def cisto(d: dict) -> dict:
 
 
 class Spisok(ListScreen):
-    #: Клуч во `r/…`; екраните со стари рути (налози, партнери) даваат `pateka`.
+    #: Клуч во `r/…`; екраните со стари рути (налози, клиенти) даваат `pateka`.
     resurs = ""
     so_period = False
     #: [(вредност, натпис)…] за „Состојба“; празно = нема.
@@ -368,7 +368,7 @@ class Prozorec(tk.Toplevel):
 
 KOL_KNIZENJE = [
     {"key": "account", "text": "Конто", "width": 70}, {"key": "account_name", "text": "Назив на конто", "width": 270},
-    {"key": "partner", "text": "Партнер", "width": 190}, {"key": "description", "text": "Опис", "width": 220},
+    {"key": "partner", "text": "Клиент", "width": 190}, {"key": "description", "text": "Опис", "width": 220},
     {"key": "debit", "text": "Должи", "width": 110, "anchor": "e"}, {"key": "credit", "text": "Побарува", "width": 110, "anchor": "e"},
 ]
 
@@ -496,7 +496,7 @@ class Prilozi(Prozorec):
 
 
 class OtvoreniStavki(Prozorec):
-    """Избор на отворени ставки на партнерот — за врзување уплата, компензација, налог за плаќање."""
+    """Избор на отворени ставки на клиентот — за врзување уплата, компензација, налог за плаќање."""
 
     def __init__(self, ekran, partner_id, ime: str, na_izbor, account_id=None):
         super().__init__(ekran, f"Отворени ставки — {ime}", 900, 460)
@@ -516,7 +516,7 @@ class OtvoreniStavki(Prozorec):
         self.t.set_rows([{"id": x["line_id"], "date": x["date"], "doc": x["doc_number"] or "", "due": x["due_date"] or "", "konto": konto_t(x["account"]),
                           "amount": den(x["amount"]), "remaining": den(x["remaining"]), "label": x["label"]} for x in r["data"]])
         if not r["data"]:
-            ttk.Label(self.dolu, text="Партнерот нема отворени ставки.", style="Muted.TLabel").pack(side="left", padx=8)
+            ttk.Label(self.dolu, text="Клиентот нема отворени ставки.", style="Muted.TLabel").pack(side="left", padx=8)
 
     def zemi(self) -> None:
         iz = [self.st[i] for i in self.t.selected_ids() if i in self.st]

@@ -21,7 +21,7 @@ use Illuminate\Validation\ValidationException;
 /** Изводи: увоз MT940 со предлог за контирање, проверка на салдото, книжење. */
 final class Banka
 {
-    /** Трезор (ДДВ, данок, придонеси) — една сметка за СИТЕ давачки, никогаш не се учи за партнер. */
+    /** Трезор (ДДВ, данок, придонеси) — една сметка за СИТЕ давачки, никогаш не се учи за клиент. */
     private const TREZOR = '100000000063095';
 
     public static function save(Firm $firm, User $user, array $data, ?BankStatement $s = null): BankStatement
@@ -104,7 +104,7 @@ final class Banka
         return ['created' => $novi, 'skipped' => $preskok];
     }
 
-    /** Конто/партнер/фактура за ставка: правило на фирмата → сметка → име → вграденото. */
+    /** Конто/клиент/фактура за ставка: правило на фирмата → сметка → име → вграденото. */
     public static function predlog(Firm $firm, array $r): array
     {
         $tekst = mb_strtoupper(($r['purpose'] ?? '').' '.($r['cp_name'] ?? ''));

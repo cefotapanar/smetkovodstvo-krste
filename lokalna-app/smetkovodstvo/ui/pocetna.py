@@ -11,7 +11,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from .. import format as fmt
-from . import koristenje, nav, theme, widgets
+from . import koristenje, krste, nav, theme, widgets
 
 
 class Pocetna(ttk.Frame):
@@ -20,6 +20,7 @@ class Pocetna(ttk.Frame):
     def __init__(self, master, window):
         super().__init__(master)
         self.window = window
+        self._krste_prasha = False
         glava = ttk.Frame(self)
         glava.pack(fill="x", pady=(0, 10))
         ttk.Label(glava, text=window.company_name, style="Title.TLabel").pack(side="left")
@@ -34,6 +35,8 @@ class Pocetna(ttk.Frame):
                       style="Error.TLabel").pack(anchor="w", pady=20)
             return
         self._kratenki()
+        self.krste = ttk.Frame(self)
+        self.krste.pack(fill="x")
         self.telo = ttk.Frame(self)
         self.telo.pack(fill="both", expand=True)
         self.load()
@@ -68,6 +71,49 @@ class Pocetna(ttk.Frame):
         if s is not None and s.smee(self.window.permissions):
             self.window.otvori_stavka(s)
 
+    # ── ново од Управник КРСТЕ ──────────────────────────────────────────────
+
+    def _krste(self, s: dict | None) -> None:
+        for w in self.krste.winfo_children():
+            w.destroy()
+        # Празна рамка Tk не ја собира сама.
+        self.krste.configure(height=1)
+        if s is None or not (s["connected"] or self.window.is_super):
+            return
+        C, Fo = theme.C, theme.FONTS
+        f = tk.Frame(self.krste, bg=C["surface"], highlightthickness=1, highlightbackground=C["border"])
+        f.pack(fill="x", pady=(0, 12))
+        tk.Frame(f, width=5, bg=C["accent"]).pack(side="left", fill="y")
+        if not s["connected"]:
+            tk.Label(f, text="Управник КРСТЕ не е поврзан — клиенти и артикли може да се преземаат од таму.", bg=C["surface"], fg=C["muted"]).pack(side="left", padx=14, pady=9)
+            ttk.Button(f, text="Поврзи", command=lambda: self.window.otvori_stavka(nav.po_kluch("s_krste"))).pack(side="right", padx=10)
+            return
+        ima = [(k, krste.novo(k)) for k in s["kinds"] if k["new"] or k["changed"]]
+        tk.Label(f, text="Од Крсте", bg=C["surface"], fg=C["muted"], font=Fo["bold"]).pack(side="left", padx=(14, 8), pady=9)
+        for k, t in ima:
+            widgets.opis(b := ttk.Button(f, text=f"{nav.po_kluch(k['screen']).ikona}  {t}", style="Glavno.TButton", command=lambda k=k: krste.otvori(self.window, k["key"])),
+                         "Отвори ги и преземи со еден клик.")
+            b.pack(side="left", padx=4, pady=7)
+        tekst = "" if ima else "✓ Нема ново."
+        if s.get("last_error"):
+            tekst = f"⚠ {s['last_error']}"
+        elif krste.zastareno(s) and self.window.smee("partners.write") and not self._krste_prasha:
+            tekst = (tekst + "  " if ima else "") + "Проверувам дали има ново…"
+            self._krste_prasha = True
+            api = self.window.client
+            widgets.run_in_thread(self, work=lambda: api.post("krste/refresh", timeout=120), done=self._krste_gotovo, fail=self._krste_padna)
+        tk.Label(f, text=tekst, bg=C["surface"], fg=C["danger"] if s.get("last_error") else C["muted"]).pack(side="left", padx=8)
+        self._krste_s = s
+
+    def _krste_gotovo(self, s: dict) -> None:
+        self._krste_prasha = False
+        self._krste(s)
+
+    def _krste_padna(self, e) -> None:
+        # Почетната работи и без Крсте — само се кажува зошто нема свежо.
+        self._krste_prasha = False
+        self._krste({**self._krste_s, "last_error": e.first() if hasattr(e, "first") else getattr(e, "message", str(e))})
+
     def _prikazi(self, d: dict) -> None:
         import time
 
@@ -75,6 +121,7 @@ class Pocetna(ttk.Frame):
         self.osvezeno.configure(text=f"освежено во {time.strftime('%H:%M')}")
         for w in self.telo.winfo_children():
             w.destroy()
+        self._krste(d.get("krste"))
         C, Fo = theme.C, theme.FONTS
         mreza = ttk.Frame(self.telo)
         mreza.pack(fill="x")

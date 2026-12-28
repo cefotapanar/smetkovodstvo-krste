@@ -16,7 +16,7 @@ final class Parametri
     /** @return array<string, array{0: string, 1: string}> клуч → [натпис, вид за формата] */
     public const OPIS = [
         'from' => ['Од', 'date'], 'to' => ['До', 'date'], 'date' => ['На ден', 'date'], 'year' => ['Година', 'year'], 'period' => ['Период', 'vat_period'],
-        'level' => ['Ниво', 'level'], 'account_id' => ['Конто', 'account'], 'partner_id' => ['Партнер', 'partner'], 'side' => ['Страна', 'side'],
+        'level' => ['Ниво', 'level'], 'account_id' => ['Конто', 'account'], 'partner_id' => ['Клиент', 'partner'], 'side' => ['Страна', 'side'],
         'cash_desk_id' => ['Благајна', 'cash_desk'], 'days' => ['Рок за плаќање (дена)', 'int'], 'id' => ['', 'id'], 'ids' => ['', 'ids'],
     ];
 

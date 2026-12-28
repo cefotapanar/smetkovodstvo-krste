@@ -59,7 +59,7 @@ class BlagajnickiNalog extends Resurs
 
     public function attributes(): array
     {
-        return ['cash_desk_id' => 'благајна', 'direction' => 'вид', 'date' => 'датум', 'partner_id' => 'партнер', 'account_id' => 'конто', 'amount' => 'износ', 'description' => 'опис'];
+        return ['cash_desk_id' => 'благајна', 'direction' => 'вид', 'date' => 'датум', 'partner_id' => 'клиент', 'account_id' => 'конто', 'amount' => 'износ', 'description' => 'опис'];
     }
 
     public function save(array $data, User $u, ?Model $m): Model

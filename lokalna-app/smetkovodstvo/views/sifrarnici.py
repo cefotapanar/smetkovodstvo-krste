@@ -27,7 +27,7 @@ class Konta(Spisok):
 
     def koloni(self):
         return [{"key": "code", "text": "Шифра", "width": 90}, {"key": "name", "text": "Назив", "width": 520}, {"key": "vid", "text": "Вид", "width": 130},
-                {"key": "partner", "text": "Партнер", "width": 80}, {"key": "mesto", "text": "Место на тр.", "width": 90}, {"key": "used", "text": "Промет", "width": 70}]
+                {"key": "partner", "text": "Клиент", "width": 80}, {"key": "mesto", "text": "Место на тр.", "width": 90}, {"key": "used", "text": "Промет", "width": 70}]
 
     def red(self, z):
         vid = {1: "Класа", 2: "Група"}.get(len(z["code"]), "Синтетика" if z["is_statutory"] else "Аналитика")
@@ -48,7 +48,7 @@ class Konta(Spisok):
     def polinja_forma(self, z):
         polinja = [F("code", "Шифра", col=3, chars=10, required=z is None, readonly=z is not None, help="Аналитика = шифрата на синтетичкото + уште цифри (446 → 44601)."),
                    F("name", "Назив", col=9, required=True, readonly=bool(z and z["is_statutory"]))]
-        return polinja + [F("needs_partner", "Бара партнер", kind="check", col=4), F("needs_cost_center", "Бара место на трошок", kind="check", col=4), F("is_active", "Активно", kind="check", col=4)]
+        return polinja + [F("needs_partner", "Бара клиент", kind="check", col=4), F("needs_cost_center", "Бара место на трошок", kind="check", col=4), F("is_active", "Активно", kind="check", col=4)]
 
     def vrednosti_forma(self, z):
         if z is not None:

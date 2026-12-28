@@ -50,7 +50,7 @@ final class Knigi
             array_splice($k, 2, 0, [['konto', 'Конто']]);
         }
         if ($soPartner) {
-            array_splice($k, 3, 0, [['partner_name', 'Партнер']]);
+            array_splice($k, 3, 0, [['partner_name', 'Клиент']]);
         }
         $r = [['_b' => 1, 'description' => 'Почетна состојба', 'debit' => $c['opening']['debit'], 'credit' => $c['opening']['credit'], 'balance' => $c['opening']['balance']]];
         foreach ($c['lines'] as $l) {
@@ -81,7 +81,7 @@ final class Knigi
 
     public static function kartickaPartner(Firm $f, array $p): Opis
     {
-        $o = new Opis('Картичка на партнер');
+        $o = new Opis('Картичка на клиент');
         self::karticka($o, app(Card::class)->partner($f, Partner::where('firm_id', $f->id)->findOrFail($p['partner_id']), Period::fromInput($p['from'], $p['to'])), null, true);
 
         return $o;
@@ -132,7 +132,7 @@ final class Knigi
     {
         $e = JournalEntry::where('firm_id', $f->id)->with(['type', 'lines.account', 'lines.partner', 'lines.costCenter', 'vat.taxCode', 'creator', 'poster'])->findOrFail($p['id']);
         $o = new Opis('Налог за книжење '.$e->label(), $e->date->format('d.m.Y').($e->description ? ' · '.$e->description : '').($e->isPosted() ? '' : ' · НАЦРТ'));
-        $o->del([['line_no', 'Р.бр.', 'int'], ['konto', 'Конто'], ['naziv', 'Назив'], ['partner', 'Партнер'], ['doc', 'Документ'], ['opis', 'Опис'], ['debit', 'Должи', 'money'], ['credit', 'Побарува', 'money']],
+        $o->del([['line_no', 'Р.бр.', 'int'], ['konto', 'Конто'], ['naziv', 'Назив'], ['partner', 'Клиент'], ['doc', 'Документ'], ['opis', 'Опис'], ['debit', 'Должи', 'money'], ['credit', 'Побарува', 'money']],
             $e->lines->map(fn ($l) => ['line_no' => $l->line_no, 'konto' => $l->account->code, 'naziv' => $l->account->name, 'partner' => $l->partner?->name, 'doc' => $l->doc_number, 'opis' => $l->description, 'debit' => (float) $l->debit, 'credit' => (float) $l->credit])->all(),
             ['naziv' => 'Вкупно', 'debit' => Money::out($e->lines->sum(fn ($l) => Money::cents($l->debit))), 'credit' => Money::out($e->lines->sum(fn ($l) => Money::cents($l->credit)))]);
         if ($e->vat->isNotEmpty()) {

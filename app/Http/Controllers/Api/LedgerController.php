@@ -71,7 +71,7 @@ class LedgerController extends ApiController
         $d = $request->validate([
             'partner_id' => ['required', 'integer', Rule::exists('partners', 'id')->where('firm_id', $firm->id)],
             'account_id' => ['nullable', 'integer', Rule::exists('accounts', 'id')->where('firm_id', $firm->id)],
-        ], [], ['partner_id' => 'партнер', 'account_id' => 'конто']);
+        ], [], ['partner_id' => 'клиент', 'account_id' => 'конто']);
 
         return response()->json(['data' => $items->list($firm, (int) $d['partner_id'], isset($d['account_id']) ? (int) $d['account_id'] : null, $request->boolean('all'))]);
     }

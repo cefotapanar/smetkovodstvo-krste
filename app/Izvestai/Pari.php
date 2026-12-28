@@ -51,7 +51,7 @@ final class Pari
         $s = BankStatement::where('firm_id', $f->id)->with(['bankAccount', 'rows.account', 'rows.partner'])->findOrFail($p['id']);
 
         return (new Opis("Извод {$s->number}/{$s->year}", "{$s->bankAccount->name} · {$s->bankAccount->number} · ".date('d.m.Y', strtotime($s->date))))
-            ->del([['konto', 'Конто'], ['partner', 'Партнер'], ['doc', 'Документ'], ['opis', 'Опис'], ['in', 'Уплата', 'money'], ['out', 'Исплата', 'money']], $s->rows->map(fn ($r) => ['konto' => $r->account?->code ?? '—', 'partner' => $r->partner?->name ?? $r->cp_name, 'doc' => $r->doc_number, 'opis' => $r->purpose,
+            ->del([['konto', 'Конто'], ['partner', 'Клиент'], ['doc', 'Документ'], ['opis', 'Опис'], ['in', 'Уплата', 'money'], ['out', 'Исплата', 'money']], $s->rows->map(fn ($r) => ['konto' => $r->account?->code ?? '—', 'partner' => $r->partner?->name ?? $r->cp_name, 'doc' => $r->doc_number, 'opis' => $r->purpose,
                 'in' => $r->direction === 'in' ? (float) $r->amount : null, 'out' => $r->direction === 'out' ? (float) $r->amount : null])->all(),
                 ['opis' => 'Вкупно', 'in' => Money::out($s->rows->where('direction', 'in')->sum(fn ($r) => Money::cents($r->amount))), 'out' => Money::out($s->rows->where('direction', 'out')->sum(fn ($r) => Money::cents($r->amount)))], null,
                 ['Почетна состојба: '.number_format((float) $s->opening, 2, ',', '.'), 'Крајна состојба: '.number_format((float) $s->closing, 2, ',', '.')]);
@@ -97,7 +97,7 @@ final class Pari
     {
         $x = Naplata::kursniRazliki($f, $p['date']);
 
-        return (new Opis('Пресметка на курсни разлики'))->del([['code', 'Конто'], ['partner', 'Партнер'], ['currency', 'Валута'], ['fc', 'Девизно салдо', 'money'], ['rate', 'Курс', 'rate'], ['book', 'Во книгите', 'money'], ['new', 'По курсот', 'money'], ['diff', 'Разлика', 'money']],
+        return (new Opis('Пресметка на курсни разлики'))->del([['code', 'Конто'], ['partner', 'Клиент'], ['currency', 'Валута'], ['fc', 'Девизно салдо', 'money'], ['rate', 'Курс', 'rate'], ['book', 'Во книгите', 'money'], ['new', 'По курсот', 'money'], ['diff', 'Разлика', 'money']],
             array_map(fn ($r) => ['fc' => Money::out($r['fc']), 'book' => Money::out($r['book']), 'new' => Money::out($r['new']), 'diff' => Money::out($r['diff'])] + $r, $x), ['partner' => 'Вкупно', 'diff' => Money::out(array_sum(array_column($x, 'diff')))]);
     }
 }

@@ -14,7 +14,7 @@ final class Partneri
     public static function starosna(Firm $f, array $p): Opis
     {
         $g = Naplata::GRUPI;
-        $k = [['partner', 'Партнер'], ['total', 'Вкупно', 'money']];
+        $k = [['partner', 'Клиент'], ['total', 'Вкупно', 'money']];
         foreach ($g as $x => $l) {
             $k[] = [$x, $l, 'money'];
         }
@@ -100,7 +100,7 @@ final class Partneri
         $z = Vidovi::grupa($d->kind);
         $k = [['opis', 'Опис'], ['konto', 'Конто']];
         $k = array_merge($k, match ($z) {
-            'presmetki' => [['partner', 'Партнер'], ['d', 'Должи', 'money'], ['p', 'Побарува', 'money']],
+            'presmetki' => [['partner', 'Клиент'], ['d', 'Должи', 'money'], ['p', 'Побарува', 'money']],
             'zaliha'    => [['cost', 'Набавна вредност', 'money'], ['shelf', 'По малопродажна цена', 'money'], ['shelf_vat', 'Вкалкулиран ДДВ', 'money'], ['base', 'Приход без ДДВ', 'money'], ['vat', 'ДДВ', 'money']],
             default     => [['sifra', 'ДДВ шифра'], ['base', 'Основа', 'money'], ['vat', 'ДДВ', 'money'], ['total', 'Вкупно', 'money']],
         });
@@ -114,7 +114,7 @@ final class Partneri
             }
         }
         $o = new Opis(Vidovi::label($d->kind).' '.$d->number, date('d.m.Y', strtotime($d->date)).($d->description ? ' · '.$d->description : ''));
-        $o->del($k, $r, $zb, null, array_values(array_filter([$d->partner ? "Партнер: {$d->partner->name}".($d->partner->tax_id ? ", ЕДБ {$d->partner->tax_id}" : '') : null, $d->currency !== 'MKD' ? "Валута: {$d->currency}, курс ".rtrim(rtrim($d->rate, '0'), '.') : null, $d->entry ? 'Прокнижен: '.$d->entry->label() : 'Непрокнижен'])));
+        $o->del($k, $r, $zb, null, array_values(array_filter([$d->partner ? "Клиент: {$d->partner->name}".($d->partner->tax_id ? ", ЕДБ {$d->partner->tax_id}" : '') : null, $d->currency !== 'MKD' ? "Валута: {$d->currency}, курс ".rtrim(rtrim($d->rate, '0'), '.') : null, $d->entry ? 'Прокнижен: '.$d->entry->label() : 'Непрокнижен'])));
         if ($z === 'presmetki') {
             $o->zabeleska('Со потпишување на оваа изјава страните се согласни меѓусебните побарувања и обврски да се затворат во наведениот износ.')->potpisi('За првата страна', 'За втората страна');
         }

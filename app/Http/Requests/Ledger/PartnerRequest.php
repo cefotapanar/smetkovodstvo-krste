@@ -17,7 +17,8 @@ class PartnerRequest extends FormRequest
     {
         return [
             'name'      => ['required', 'string', 'max:255'],
-            // Ист ЕДБ двапати во иста фирма = две картички за еден партнер, а ИОС
+            'full_name' => ['nullable', 'string', 'max:500'],
+            // Ист ЕДБ двапати во иста фирма = две картички за еден клиент, а ИОС
             // и отворените ставки тогаш не се совпаѓаат со неговите.
             'tax_id'    => ['nullable', 'regex:/^\d{13}$/', Rule::unique('partners', 'tax_id')
                 ->where('firm_id', Firm::current()->id)->ignore($this->route('id'))],
@@ -38,11 +39,11 @@ class PartnerRequest extends FormRequest
 
     public function messages(): array
     {
-        return ['tax_id.regex' => 'ЕДБ мора да има точно 13 цифри.', 'tax_id.unique' => 'Партнер со овој ЕДБ веќе постои.'];
+        return ['tax_id.regex' => 'ЕДБ мора да има точно 13 цифри.', 'tax_id.unique' => 'Клиент со овој ЕДБ веќе постои.'];
     }
 
     public function attributes(): array
     {
-        return ['name' => 'име', 'tax_id' => 'ЕДБ', 'address' => 'адреса', 'city' => 'град', 'country' => 'земја', 'is_active' => 'активен', 'email' => 'е-пошта', 'phone' => 'телефон', 'payment_days' => 'рок на плаќање'];
+        return ['name' => 'име', 'full_name' => 'полн назив', 'tax_id' => 'ЕДБ', 'address' => 'адреса', 'city' => 'град', 'country' => 'земја', 'is_active' => 'активен', 'email' => 'е-пошта', 'phone' => 'телефон', 'payment_days' => 'рок на плаќање'];
     }
 }

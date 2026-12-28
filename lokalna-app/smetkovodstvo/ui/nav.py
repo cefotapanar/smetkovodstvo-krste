@@ -40,13 +40,15 @@ MENU: list[tuple[str, list[Item]]] = [
     ("Книги", [
         I("Налози", "nalozi", "journal", "nalozi", "Темелници: внес, книжење, сторно.", "📓"),
         I("Картичка на конто", "karticka_konto", "cards", "kartichki:Konto", "Промет и салдо по ставки.", "📇"),
-        I("Картичка на партнер", "karticka_partner", "cards", "kartichki:Partner", "Сите книжења со партнерот.", "👤"),
+        I("Картичка на клиент", "karticka_partner", "cards", "kartichki:Partner", "Сите книжења со клиентот.", "👤"),
         I("Отворени ставки", "naplata", "cards", "otvoreni", "Неплатени фактури, доспеаност, врзување.", "⏳"),
         I("Контен план", "konta", "accounts", "sifrarnici:Konta", "Синтетика 174/2011 и аналитика.", "🗂"),
-        I("Партнери", "partneri", "partners", "partneri", "Купувачи и добавувачи.", "👥"),
+        I("Клиенти", "partneri", "partners", "partneri", "Купувачи и добавувачи.", "👥"),
+        I("Артикли", "artikli", "partners", "artikli", "Шифрарник на стока, производи и услуги.", "🏷"),
         I("Места на трошок", "mesta", "accounts", "sifrarnici:Mesta", "Продавница, магацин, проект…", "📍"),
     ]),
     ("Документи", [
+        I("Преземи од Крсте", "krste", "partners", "krste", "Нови и сменети клиенти и артикли во Управник КРСТЕ.", "📥"),
         I("Сандаче", "sandace", "inbox", "dokumenti:Sandace", "Документи пристигнати од ЕРП — чекаат книжење.", "📬"),
         I("Излезни фактури", "fakturi", "invoices", "dokumenti:Izlezni", "Фактури, авансни, книжни одобренија.", "🧾"),
         I("Влезни фактури", "vlezni", "invoices", "dokumenti:Vlezni", "Стока, трошоци, царина (ЕЦД).", "📑"),
@@ -94,6 +96,7 @@ SISTEM: list[Item] = [
     I("Корисници", "s_korisnici", "", "sistem_korisnici"),
     I("Улоги", "s_ulogi", "", "sistem_ulogi"),
     I("Фирми", "s_firmi", "", "sistem_firmi"),
+    I("Врска со Крсте", "s_krste", "", "sistem_krste"),
     I("Бекап на база", "s_bekap", "", "sistem_bekap"),
     I("Состојба на базата", "s_baza", "", "sistem_baza"),
 ]

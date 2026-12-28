@@ -20,6 +20,7 @@ use App\Models\PostingAccount;
 use App\Moduli\Blagajna;
 use App\Moduli\Ddv;
 use App\Moduli\Konta;
+use App\Moduli\Krste;
 use App\Moduli\Naplata;
 use App\Moduli\Obrasci;
 use App\Projekt\ProjectItem;
@@ -29,7 +30,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Избирачи (конто, партнер, место, отворена ставка), Почетна и „За потврда“.
+ * Избирачи (конто, клиент, место, отворена ставка), Почетна и „За потврда“.
  *
  * Избирачите ги смее секој со пристап до фирмата: кој внесува извод мора да
  * избере конто и кога нема право да го МЕНУВА контниот план.
@@ -65,7 +66,7 @@ class PomosController extends ApiController
         return response()->json(['data' => CostCenter::ofFirm()->where('is_active', true)->orderBy('code')->get(['id', 'code', 'name'])->toArray()]);
     }
 
-    /** Отворени ставки на партнерот — за врзување уплата со фактура. */
+    /** Отворени ставки на клиентот — за врзување уплата со фактура. */
     public function openItems(Request $r, OpenItems $items): JsonResponse
     {
         $d = $r->validate(['partner_id' => ['required', 'integer'], 'account_id' => ['nullable', 'integer']]);
@@ -124,6 +125,9 @@ class PomosController extends ApiController
         }
         if ($sme('inbox')) {
             $rabota('Во Сандаче од ЕРП', Document::ofFirm()->where('source', 'erp')->whereIn('status', ['new', 'checked'])->count(), 'sandace');
+        }
+        if ($sme('partners')) {
+            $o['krste'] = Krste::sostojba($f);
         }
         if ($sme('setup')) {
             $rabota('Претпоставки за потврда', Parameter::where(fn ($q) => $q->whereNull('firm_id')->orWhere('firm_id', $f->id))->where('confirmed', false)->count(), 'za_potvrda');

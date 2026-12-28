@@ -19,7 +19,7 @@ use App\Support\Smetka;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
-/** Шифрарници на фирмата: контен план, партнери, места на трошок, видови налози. */
+/** Шифрарници на фирмата: контен план, клиенти, места на трошок, видови налози. */
 class CatalogController extends ApiController
 {
     // ── Контен план ─────────────────────────────────────────────────────────
@@ -82,7 +82,7 @@ class CatalogController extends ApiController
         return response()->json(['message' => 'Контото е избришано.']);
     }
 
-    // ── Партнери ────────────────────────────────────────────────────────────
+    // ── Клиенти ────────────────────────────────────────────────────────────
 
     public function partners(Request $request): JsonResponse
     {
@@ -121,11 +121,12 @@ class CatalogController extends ApiController
     {
         $p = Partner::ofFirm()->findOrFail($id);
         if ($p->isUsed()) {
-            throw new DocumentLocked('Партнерот има книжења — не се брише, може да се деактивира.');
+            throw new DocumentLocked('Клиентот има книжења — не се брише, може да се деактивира.');
         }
+        \App\Moduli\Krste::izbrishan(Firm::current(), 'customer', $p->id);
         $p->delete();
 
-        return response()->json(['message' => 'Партнерот е избришан.']);
+        return response()->json(['message' => 'Клиентот е избришан.']);
     }
 
     // ── Места на трошок ─────────────────────────────────────────────────────
@@ -185,9 +186,9 @@ class CatalogController extends ApiController
         return $this->account($a, EntryRules::codesWithChildren($a->firm_id), $a->isUsed() ? [$a->id => true] : []);
     }
 
-    private const PARTNER_POLINJA = ['name', 'tax_id', 'address', 'city', 'country', 'is_active', 'email', 'phone', 'contact', 'payment_days', 'is_person', 'is_related'];
+    private const PARTNER_POLINJA = ['name', 'full_name', 'tax_id', 'address', 'city', 'country', 'is_active', 'email', 'phone', 'contact', 'payment_days', 'is_person', 'is_related'];
 
-    /** Банкарските сметки на партнерот — по нив изводот го препознава. */
+    /** Банкарските сметки на клиентот — по нив изводот го препознава. */
     private function smetki(Partner $p, array $data): void
     {
         if (! array_key_exists('accounts', $data)) {
@@ -196,7 +197,7 @@ class CatalogController extends ApiController
         $broevi = array_values(array_unique(array_filter(array_map(fn ($x) => Smetka::domashna($x) ?: preg_replace('/\s/', '', $x), $data['accounts'] ?? []))));
         $tugja = PartnerAccount::where('firm_id', $p->firm_id)->whereIn('number', $broevi)->where('partner_id', '!=', $p->id)->first();
         if ($tugja) {
-            throw \Illuminate\Validation\ValidationException::withMessages(['accounts' => "Сметката {$tugja->number} е веќе кај друг партнер."]);
+            throw \Illuminate\Validation\ValidationException::withMessages(['accounts' => "Сметката {$tugja->number} е веќе кај друг клиент."]);
         }
         PartnerAccount::where('partner_id', $p->id)->whereNotIn('number', $broevi)->delete();
         foreach ($broevi as $b) {
@@ -207,7 +208,7 @@ class CatalogController extends ApiController
     private function partner(Partner $p): array
     {
         return [
-            'id' => $p->id, 'name' => $p->name, 'tax_id' => $p->tax_id, 'address' => $p->address,
+            'id' => $p->id, 'name' => $p->name, 'full_name' => $p->full_name, 'tax_id' => $p->tax_id, 'address' => $p->address,
             'city' => $p->city, 'country' => $p->country, 'erp_customer_id' => $p->erp_customer_id,
             'is_active' => (bool) $p->is_active, 'used' => $p->isUsed(),
             'email' => $p->email, 'phone' => $p->phone, 'contact' => $p->contact, 'payment_days' => $p->payment_days,

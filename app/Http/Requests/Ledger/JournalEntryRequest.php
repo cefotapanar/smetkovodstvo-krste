@@ -8,7 +8,7 @@ use Illuminate\Validation\Rule;
 
 /**
  * Облик на налогот. Правилата на КНИЖЕЊЕТО (рамнотежа, конто за книжење,
- * партнер, заклучен период) се во `EntryRules` — нацрт смее да е недовршен.
+ * клиент, заклучен период) се во `EntryRules` — нацрт смее да е недовршен.
  * Тука само: дека сè што е пратено постои и е од ОВАА фирма.
  */
 class JournalEntryRequest extends FormRequest
@@ -67,7 +67,7 @@ class JournalEntryRequest extends FormRequest
     {
         return [
             'journal_type_id' => 'вид на налог', 'date' => 'датум', 'description' => 'опис', 'lines' => 'ставки',
-            'lines.*.account_id' => 'конто', 'lines.*.partner_id' => 'партнер', 'lines.*.cost_center_id' => 'место на трошок',
+            'lines.*.account_id' => 'конто', 'lines.*.partner_id' => 'клиент', 'lines.*.cost_center_id' => 'место на трошок',
             'lines.*.doc_number' => 'документ', 'lines.*.doc_date' => 'датум на документ', 'lines.*.due_date' => 'валута',
             'lines.*.debit' => 'должи', 'lines.*.credit' => 'побарува', 'lines.*.description' => 'опис на ставка',
             'lines.*.currency' => 'валута', 'lines.*.fc_amount' => 'девизен износ', 'vat.*.tax_code_id' => 'даночна шифра',

@@ -12,6 +12,8 @@ use App\Http\Controllers\Api\PaketiController;
 use App\Http\Controllers\Api\PomosController;
 use App\Http\Controllers\Api\PrilogController;
 use App\Http\Controllers\Api\ResursController;
+use App\Http\Controllers\Api\KrsteController;
+use App\Moduli\Krste;
 use App\Resursi\Registar;
 use App\Support\Paketi;
 use Illuminate\Support\Facades\Route;
@@ -121,6 +123,21 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
                 Route::post('partners', [CatalogController::class, 'storePartner'])->name('partners.store');
                 Route::put('partners/{id}', [CatalogController::class, 'updatePartner'])->whereNumber('id')->name('partners.update');
                 Route::delete('partners/{id}', [CatalogController::class, 'deletePartner'])->whereNumber('id')->name('partners.destroy');
+            });
+
+            // Преземање од „Управник КРСТЕ“ (клиенти, артикли) — App\Moduli\Krste.
+            Route::prefix('krste')->name('krste.')->controller(KrsteController::class)->group(function () {
+                Route::middleware('super')->group(function () {
+                    Route::put('connection', 'connect')->name('connect');
+                    Route::delete('connection', 'disconnect')->name('disconnect');
+                });
+                Route::middleware('permission:partners')->group(function () {
+                    Route::get('/', 'index')->name('index');
+                    Route::post('refresh', 'refresh')->name('refresh');
+                    Route::get('{kind}', 'records')->whereIn('kind', array_keys(Krste::VIDOVI))->name('records');
+                    Route::post('{kind}/import', 'import')->whereIn('kind', array_keys(Krste::VIDOVI))->name('import');
+                    Route::post('{kind}/skip', 'skip')->whereIn('kind', array_keys(Krste::VIDOVI))->name('skip');
+                });
             });
 
             Route::middleware('permission:journal')->group(function () {

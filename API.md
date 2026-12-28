@@ -50,7 +50,7 @@
 | 404 | `not_found` | записот не постои |
 | 409 | `locked` | прокнижен налог или документ (бришење, измена, повторно книжење), втор сторно |
 | 409 | `stale` | некој друг го сменил записот откако е отворен (пратен `updated_at` ≠ сегашниот) |
-| 422 | `validation` | + `errors: {поле: [пораки]}`. Правилата на книжењето (Д ≠ П, заклучен период, конто без партнер…) се исто 422, клучот е `lines.N.поле`, `lines` или `date` |
+| 422 | `validation` | + `errors: {поле: [пораки]}`. Правилата на книжењето (Д ≠ П, заклучен период, конто без клиент…) се исто 422, клучот е `lines.N.поле`, `lines` или `date` |
 | 429 | — | повеќе од 10 обиди за најава во минута |
 | 426 | `client_outdated` | + `need`, `have`, `latest` |
 | 503 | `schema_outdated` | базата заостанува зад кодот; читањето поминува, запишувањето не |
@@ -153,17 +153,17 @@
 | `PUT accounts/{id}` | `accounts.write` | `name` (не за законските), `needs_partner`, `needs_cost_center`, `is_active`. Шифрата не се менува никогаш. |
 | `DELETE accounts/{id}` | `accounts.write` | само аналитика без книжење и без подконта |
 
-#### Партнер
+#### Клиент
 
 ```json
-{ "id": 3, "name": "…", "tax_id": "4030…", "address": "…", "city": "…",
+{ "id": 3, "name": "…", "full_name": null, "tax_id": "4030…", "address": "…", "city": "…",
   "country": "MK", "erp_customer_id": null, "is_active": true, "used": false }
 ```
 
 | Рута | Дозвола | Што |
 |---|---|---|
 | `GET partners?q=&page=` | `partners` | 50 по страница, `meta: {page, per_page, total, last_page}` |
-| `POST partners` · `PUT partners/{id}` | `partners.write` | `name`*, `tax_id` (13 цифри, единствен во фирмата), `address`, `city`, `country` (2 букви), `is_active` |
+| `POST partners` · `PUT partners/{id}` | `partners.write` | `name`*, `tax_id` (13 цифри, единствен во фирмата), `address`, `city`, `country` (2 букви; `XX` = странски, земјата не е внесена), `full_name`, `is_active` |
 | `DELETE partners/{id}` | `partners.write` | само без книжење |
 
 #### Место на трошок — `{ id, code, name, is_active }`
@@ -211,7 +211,7 @@
 
 **Правила при книжење** (422): најмалку две ставки; секоја ставка има ИЛИ должи
 ИЛИ побарува (не двете, не нула); Σ должи = Σ побарува до стотинка; контото е
-активно и за книжење; партнер кога контото го бара; место на трошок кога го
+активно и за книжење; клиент кога контото го бара; место на трошок кога го
 бара; датумот не е во заклучен период. Нацрт во заклучен период не се ни зачувува.
 
 ### 3.6 Периоди 🏢 (`closing`)
@@ -223,9 +223,9 @@
 
 ### 3.7 Отворени ставки 🏢
 
-Ставка = прокнижена ставка на конто што бара партнер. Знак: `amount` = должи − побарува
+Ставка = прокнижена ставка на конто што бара клиент. Знак: `amount` = должи − побарува
 (сторно ставка има спротивен знак). Се затвораат две ставки на ИСТО конто и
-ИСТ партнер со спротивни знаци.
+ИСТ клиент со спротивни знаци.
 
 | Рута | Дозвола | Што |
 |---|---|---|
@@ -249,7 +249,7 @@
 | `GET reports/general-ledger?from=&to=&account_id=` | `reports` | главна книга: по конто — почетна, ставки, промет, салдо |
 | `GET reports/integrity` | `reports` | `{ chain_ok, checked, broken_at, db_guard }` — синџирот на хешови на прокнижените налози и дали заштитата во базата (тригери) постои |
 | `GET cards/account/{id}?from=&to=&partner_id=` | `cards` | `{ account, opening: {debit, credit, balance}, lines: [{ entry_id, label, posting_seq, date, doc_number, partner, description, debit, credit, balance }], totals }`. За синтетика ги опфаќа и подконтата. |
-| `GET cards/partner/{id}?from=&to=&account_id=` | `cards` | истото по партнер; секој ред носи и `account` |
+| `GET cards/partner/{id}?from=&to=&account_id=` | `cards` | истото по клиент; секој ред носи и `account` |
 
 ### 3.9 Ресурси — еден облик за сите модули 🏢
 
@@ -337,7 +337,24 @@
 `PAKETI_KLUC` во заглавие): `paketi/smetkovodstvo` — `GET /`, `POST pochni`, `POST del` (по 1 MB), `POST zavrshi`.
 Се нуди само пакет што НЕ е понов од `local_app` — затоа пакетот смее да се качи пред кодот.
 
-### 3.15 Систем — бекап (само главен администратор)
+### 3.15 Преземање од Управник КРСТЕ 🏢
+
+Сметководството влече од `GET {ерп}/api/v1/smetkovodstvo/*` со клуч; ништо не влегува без `import`.
+
+| Рута | Дозвола | Што |
+|---|---|---|
+| `GET krste` | `partners` | `{ connected, url, last_sync_at, last_error, kinds: [{ key, label, screen, new, changed, rest, skipped, imported }] }`; истото е и во `GET home` → `krste` |
+| `PUT krste/connection` · `DELETE …` | главен администратор | `{ url, token }` — се проверува веднаш (клуч и ист ЕДБ); празен `token` = останува стариот; клучот никогаш не се враќа |
+| `POST krste/refresh` | `partners.write` | ги чита двата списока одново → како `GET krste`; 422 кога Крсте не одговара |
+| `GET krste/{customer\|item}?status=&q=&page=` | `partners` | `[{ id, external_id, data, note, gone }]`, 300 по страница |
+| `POST krste/{вид}/import` | `partners.write` | `{ status, ids? }` → `{ message, imported, errors: [{ label, message }] }`; без `ids` — сите во таа состојба |
+| `POST krste/{вид}/skip` | `partners.write` | `{ ids, skip }` |
+
+`status`: `new` (со документ во Крсте, или создаден по првото преземање), `changed`, `rest` (без ниеден документ),
+`skipped`, `imported`. Артиклите се ресурс `r/items` (дозвола `partners`): `code`*, `name`*, `unit`, `vat_rate`,
+`kind` (`goods`, `product`, `service`), `category`, `barcode`, `is_active`.
+
+### 3.16 Систем — бекап (само главен администратор)
 
 `GET system/backup/download` (SQL), `GET system/attachments?after=<ид>` и `GET system/attachments/{id}` — SQL бекапот ги
 нема прилозите, апликацијата ги огледува новите покрај него.
@@ -351,14 +368,14 @@
 | Книговодство | `journal` | Налози за книжење | |
 | | `inbox` | Сандаче (документи од ЕРП) | |
 | | `accounts` | Контен план | |
-| | `partners` | Партнери | |
+| | `partners` | Клиенти и артикли | |
 | Документи | `invoices` | Излезни и влезни фактури | |
 | | `stock_docs` | Материјално и дневен пазар | |
 | | `settlements` | Компензации, цесии, отписи | |
 | Пари | `bank` | Банка, изводи, курсна листа | |
 | | `cash` | Благајна | |
 | | `payment_orders` | Налози за плаќање | |
-| Прегледи | `cards` | Картички (конто, партнер) | ✓ |
+| Прегледи | `cards` | Картички (конто, клиент) | ✓ |
 | | `reports` | Бруто биланс, дневник, главна книга | ✓ |
 | ДДВ | `vat` | КИФ, КУФ, ДДВ-04 | |
 | Средства | `fixed_assets` | Основни средства и ситен инвентар | |

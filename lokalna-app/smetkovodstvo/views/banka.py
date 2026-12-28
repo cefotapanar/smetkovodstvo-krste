@@ -85,7 +85,7 @@ class Pravila(Spisok):
 
     def koloni(self):
         return [{"key": "sort", "text": "Ред", "width": 50, "anchor": "e", "sort": "num"}, {"key": "nasoka", "text": "Насока", "width": 90}, {"key": "field_label", "text": "Поле", "width": 160},
-                {"key": "contains", "text": "Содржи", "width": 240}, {"key": "konto", "text": "Конто", "width": 300}, {"key": "partner", "text": "Партнер", "width": 200}]
+                {"key": "contains", "text": "Содржи", "width": 240}, {"key": "konto", "text": "Конто", "width": 300}, {"key": "partner", "text": "Клиент", "width": 200}]
 
     def red(self, z):
         return {**z, "nasoka": {"in": "прилив", "out": "одлив"}.get(z["direction"], "сите"), "konto": konto_t(z.get("account")), "partner": (z.get("partner") or {}).get("name", "")}

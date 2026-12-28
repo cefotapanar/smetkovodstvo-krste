@@ -60,7 +60,7 @@ final class EntryRules
                 $errors["lines.$i.account_id"][] = "Ставка $n: на контото {$acc->code} не се книжи — има подконта или е група.";
             }
             if ($acc->needs_partner && ! $line->partner_id) {
-                $errors["lines.$i.partner_id"][] = "Ставка $n: контото {$acc->code} бара партнер.";
+                $errors["lines.$i.partner_id"][] = "Ставка $n: контото {$acc->code} бара клиент.";
             }
             if ($acc->needs_cost_center && ! $line->cost_center_id) {
                 $errors["lines.$i.cost_center_id"][] = "Ставка $n: контото {$acc->code} бара место на трошок.";

@@ -86,7 +86,7 @@ class Dokumenti(Spisok):
     def koloni(self):
         k = [{"key": "date", "text": "Датум", "width": 85}, {"key": "number", "text": "Број", "width": 140}, {"key": "vid", "text": "Вид", "width": 190}]
         if self.so_partner:
-            k += [{"key": "partner", "text": "Партнер", "width": 270}, {"key": "due", "text": "Доспева", "width": 85}]
+            k += [{"key": "partner", "text": "Клиент", "width": 270}, {"key": "due", "text": "Доспева", "width": 85}]
         return k + [{"key": "opis", "text": "Опис", "width": 200}, {"key": "iznos", "text": "Износ", "width": 125, "anchor": "e", "sort": "num"},
                     {"key": "status", "text": "Состојба", "width": 110}, {"key": "nalog", "text": "Налог", "width": 110}, {"key": "izvor", "text": "Извор", "width": 60}]
 
@@ -104,7 +104,7 @@ class Dokumenti(Spisok):
 
     def koloni_sodrzina(self):
         return [{"key": "code", "text": "Ставка", "width": 120}, {"key": "opis", "text": "Опис", "width": 240}, {"key": "konto", "text": "Конто", "width": 200},
-                {"key": "partner", "text": "Партнер", "width": 150}, {"key": "tax", "text": "ДДВ шифра", "width": 90}, {"key": "base", "text": "Основица", "width": 105, "anchor": "e"},
+                {"key": "partner", "text": "Клиент", "width": 150}, {"key": "tax", "text": "ДДВ шифра", "width": 90}, {"key": "base", "text": "Основица", "width": 105, "anchor": "e"},
                 {"key": "vat", "text": "ДДВ", "width": 95, "anchor": "e"}, {"key": "cost", "text": "Набавна", "width": 105, "anchor": "e"},
                 {"key": "shelf", "text": "МП вредност", "width": 105, "anchor": "e"}, {"key": "shelf_vat", "text": "Вкалк. ДДВ", "width": 95, "anchor": "e"}]
 
@@ -138,14 +138,14 @@ class Dokumenti(Spisok):
         if self.so_partner:
             p += [F("due_date", "Доспева", kind="date", col=2),
                   F("partner_id", "", kind="hidden"),
-                  F("partner", "Партнер", kind="klient", col=6, id_key="partner_id", api=self.api, on_pick=self._partner, required=self.grupa != "presmetki")]
+                  F("partner", "Клиент", kind="klient", col=6, id_key="partner_id", api=self.api, on_pick=self._partner, required=self.grupa != "presmetki")]
         if self.grupa in ("prodazba", "nabavka"):
             p += [F("tax_date", "Датум за ДДВ", kind="date", col=2, help="Само ако периодот за ДДВ е друг од датумот на фактурата (чл. 34 ЗДДВ: влезен ДДВ кога фактурата е примена).")]
         if self.so_partner:
             p += [F("currency", "Валута", kind="combo", col=2, values=VALUTI), F("rate", "Курс", kind="dec", col=2, chars=10, help="Празно = средниот курс на НБРСМ за датумот.")]
         p += [F("description", "Опис", col=8 if self.so_partner else 6), F("card", "Од тоа платено со картичка", kind="money", col=4, chars=14)]
         p += [F("rows", "Ставки", kind="rows", gradi=self._lenta, on_change=self._zbir),
-              F("allow_duplicate", "Дозволи ист број од ист партнер", kind="check", col=6), zbir_ui.pole()]
+              F("allow_duplicate", "Дозволи ист број од ист клиент", kind="check", col=6), zbir_ui.pole()]
         return p
 
     def vrednosti_forma(self, z):
@@ -166,7 +166,7 @@ class Dokumenti(Spisok):
         pres = self.grupa == "presmetki"
         st = Stavki(c, self.window, [
             Kolona("code", "Ставка", "combo", 125, values=self._stavki_za(self._vid), chars=17),
-            Kolona("account_id", "Конто", "konto", 200, required=pres), Kolona("partner_id", "Партнер", "klient", 170, tabela=pres),
+            Kolona("account_id", "Конто", "konto", 200, required=pres), Kolona("partner_id", "Клиент", "klient", 170, tabela=pres),
             Kolona("side", "Страна", "combo", 85, values=[("D", "Должи"), ("P", "Побарува")], chars=9, tabela=pres),
             Kolona("tax_code_id", "ДДВ шифра", "combo", 150, values=shifri, chars=26, tabela=not pres),
             Kolona("base", "Износ" if pres else "Основица", "money", 105), Kolona("vat", "ДДВ", "money", 95, tabela=not pres),
@@ -175,7 +175,7 @@ class Dokumenti(Spisok):
             Kolona("cost_center_id", "Место на трошок", "combo", 110, values=mesta(self.window), red=1, chars=18), Kolona("description", "Опис", "text", 200, red=1, chars=22),
         ], visina=7, zbir=None, pred_red=self._pred_red, po_pole=self._po_pole, kopcinja=[
             ("👁 Контирање", self._pregled_nov, "Што ќе се книжи од ова — без да се зачува.")] + ([
-                ("⏳ Отворени ставки…", self._otvoreni, "Неплатените ставки на партнерот — секоја влегува како ставка со спротивна страна.")] if pres else []))
+                ("⏳ Отворени ставки…", self._otvoreni, "Неплатените ставки на клиентот — секоја влегува како ставка со спротивна страна.")] if pres else []))
         self._st = st
         self._namesti(st)
         return st
@@ -283,7 +283,7 @@ class Dokumenti(Spisok):
             v = s.winfo_toplevel().panel.get_values()
             pid, ime = v.get("partner_id"), v.get("partner", "")
         if not pid:
-            s._poraka("Прво избери партнер.")
+            s._poraka("Прво избери клиент.")
             return
 
         def zemi(stavki):
@@ -314,7 +314,7 @@ class Dokumenti(Spisok):
 class FormaDokument(Forma):
     def _neuspeh(self, e) -> None:
         super()._neuspeh(e)
-        # Истиот број од ист партнер: најчесто двоен внес. Кој знае што прави, го штиклира полето.
+        # Истиот број од ист клиент: најчесто двоен внес. Кој знае што прави, го штиклира полето.
         if isinstance(e, Invalid) and "веќе постои" in e.first():
             self.panel.prikazhi(["allow_duplicate"], True)
             self.set_error(e.first(), vnimanie=True)

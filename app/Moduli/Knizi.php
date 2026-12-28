@@ -49,7 +49,7 @@ final class Knizi
                 continue;
             }
             $target = JournalLine::whereKey($druga)->whereHas('entry', fn ($q) => $q->where('firm_id', $firm->id)->where('status', JournalEntry::POSTED))->first();
-            // Во меѓувреме сторнирана или на друго конто/партнер — книжењето е точно и без врската.
+            // Во меѓувреме сторнирана или на друго конто/клиент — книжењето е точно и без врската.
             if (! $target || $target->account_id !== $moja->account_id || $target->partner_id !== $moja->partner_id) {
                 continue;
             }

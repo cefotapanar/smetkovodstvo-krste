@@ -53,7 +53,7 @@ def lenta(master, window) -> Stavki:
     def otvoreni():
         pid = s.vrednost("partner_id")
         if not pid:
-            s._poraka("Прво избери партнер, па „Отворени ставки“.")
+            s._poraka("Прво избери клиент, па „Отворени ставки“.")
             return
 
         def zemi(stavki):
@@ -67,7 +67,7 @@ def lenta(master, window) -> Stavki:
         OtvoreniStavki(EkranOd(window), pid, s.vars["partner_id"].get(), zemi)
 
     s = Stavki(master, window, [
-        Kolona("account_id", "Конто", "konto", 260, required=True), Kolona("partner_id", "Партнер", "klient", 200),
+        Kolona("account_id", "Конто", "konto", 260, required=True), Kolona("partner_id", "Клиент", "klient", 200),
         Kolona("debit", "Должи", "money", 110), Kolona("credit", "Побарува", "money", 110),
         Kolona("description", "Опис", "text", 190, red=1, chars=24), Kolona("doc_number", "Документ", "text", 100, red=1, chars=14),
         Kolona("doc_date", "Датум на док.", "date", 90, red=1), Kolona("due_date", "Доспева", "date", 90, red=1),
@@ -75,7 +75,7 @@ def lenta(master, window) -> Stavki:
         Kolona("currency", "Валута", "text", 55, red=1, chars=5), Kolona("fc_amount", "Девизен износ", "money", 95, red=1, chars=11),
     ], visina=9, zbir=zbir, pred_red=pred, kopcinja=[
         ("⚖ Разлика", razlika, "Го пишува износот што фали до рамнотежа."),
-        ("⏳ Отворени ставки…", otvoreni, "Неплатените фактури на избраниот партнер — секоја влегува како своја ставка.")])
+        ("⏳ Отворени ставки…", otvoreni, "Неплатените фактури на избраниот клиент — секоја влегува како своја ставка.")])
     return s
 
 

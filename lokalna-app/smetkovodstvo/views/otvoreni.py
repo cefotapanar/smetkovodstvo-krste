@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Отворени ставки: старосна структура на сите партнери, а за избран партнер —
+Отворени ставки: старосна структура на сите клиенти, а за избран клиент —
 неговите ставки, врзување (уплата ↔ фактура), ИОС, опомена и камата.
 """
 
@@ -28,10 +28,10 @@ class Screen(Screen):  # noqa: F811 — името го бара менито
         self.partner: dict | None = None
         red = ttk.Frame(self)
         red.pack(fill="x", pady=(0, 8))
-        ttk.Label(red, text="Партнер").pack(side="left", padx=(0, 6))
+        ttk.Label(red, text="Клиент").pack(side="left", padx=(0, 6))
         self.pole = KlientPole(red, self.api, on_pick=self._izbor, width=40)
         self.pole.pack(side="left")
-        ttk.Button(red, text="Сите партнери", command=self._site).pack(side="left", padx=(8, 0))
+        ttk.Button(red, text="Сите клиенти", command=self._site).pack(side="left", padx=(8, 0))
         ttk.Label(red, text="Страна").pack(side="left", padx=(16, 6))
         self.strana = ttk.Combobox(red, state="readonly", width=24, values=[t for _k, t in STRANI])
         self.strana.current(0)
@@ -43,8 +43,8 @@ class Screen(Screen):  # noqa: F811 — името го бара менито
                                widgets.sirina_kopce("🖨 Печати", "⬇ Excel"))
         if self.window.smee("journal.write"):
             widgets.grupa_kopcinja(k, [("🔗 Врзи избрани", self._vrzi, "Избери две ставки од спротивна страна (фактура и уплата) — се затвора помалиот износ."),
-                                       ("⚡ Врзи по ред", self._avto, "Уплатите ги затвора најстарите фактури на партнерот, по ред.")])
-        widgets.grupa_kopcinja(k, [("📄 ИОС", lambda: self._pismo("ios"), "Извод на отворени ставки за потпис од партнерот."),
+                                       ("⚡ Врзи по ред", self._avto, "Уплатите ги затвора најстарите фактури на клиентот, по ред.")])
+        widgets.grupa_kopcinja(k, [("📄 ИОС", lambda: self._pismo("ios"), "Извод на отворени ставки за потпис од клиентот."),
                                    ("📄 Опомена", lambda: self._pismo("opomena"), "Опомена пред тужба со рок за плаќање."),
                                    ("📄 Камата", lambda: self._pismo("kamata"), "Пресметка на законска казнена камата."),
                                    ("👤 Картичка", self._karticka, None)])
@@ -91,7 +91,7 @@ class Screen(Screen):  # noqa: F811 — името го бара менито
 
         self._iscisti()
         s = r["data"]["sections"][0]
-        self.opis.configure(text=f"{r['data']['title']} · {r['data'].get('subtitle') or ''} — двоен клик го отвора партнерот")
+        self.opis.configure(text=f"{r['data']['title']} · {r['data'].get('subtitle') or ''} — двоен клик го отвора клиентот")
         self.site_t = tabela_od(self.ramka, s, on_activate=lambda i: self._po_ime(s, i))
         self.zbir.postavi([])
 
@@ -130,7 +130,7 @@ class Screen(Screen):  # noqa: F811 — името го бара менито
     def _vrzi(self) -> None:
         iz = [self.st[i] for i in self.st_t.selected_ids()] if self.partner and self.st_t else []
         if len(iz) != 2:
-            self.status("Избери партнер, па точно две ставки (Ctrl + клик): една „должи“ и една „побарува“.")
+            self.status("Избери клиент, па точно две ставки (Ctrl + клик): една „должи“ и една „побарува“.")
             return
         if float(iz[0]["remaining"]) * float(iz[1]["remaining"]) > 0:
             self.status("Ставките мора да се од спротивна страна.")
@@ -140,7 +140,7 @@ class Screen(Screen):  # noqa: F811 — името го бара менито
 
     def _avto(self) -> None:
         if not self.partner:
-            self.status("Прво избери партнер.")
+            self.status("Прво избери клиент.")
             return
         po_konto: dict = {}
         for x in self.st.values():
@@ -172,7 +172,7 @@ class Screen(Screen):  # noqa: F811 — името го бара менито
 
     def _pismo(self, vid: str) -> None:
         if not self.partner:
-            self.status("Прво избери партнер.")
+            self.status("Прво избери клиент.")
             return
         polinja = {"ios": [F("side", "Страна", kind="combo", col=8, values=STRANI), F("date", "На ден", kind="date", col=4)],
                    "opomena": [F("date", "На ден", kind="date", col=6), F("days", "Рок за плаќање (дена)", kind="int", col=6)],

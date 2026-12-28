@@ -41,7 +41,7 @@ class Screen(Spisok):
             f"{x['name']} {den(x['balance'])}" + (f" (максимум {den(x['cash_limit'])}{' — НАДМИНАТ, носи в банка' if x['over_limit'] else ''})" if x["cash_limit"] is not None else "") for x in b))
 
     def koloni(self):
-        return [{"key": "date", "text": "Датум", "width": 85}, {"key": "broj", "text": "Број", "width": 130}, {"key": "cash_desk", "text": "Благајна", "width": 140}, {"key": "koj", "text": "Партнер / лице", "width": 210},
+        return [{"key": "date", "text": "Датум", "width": 85}, {"key": "broj", "text": "Број", "width": 130}, {"key": "cash_desk", "text": "Благајна", "width": 140}, {"key": "koj", "text": "Клиент / лице", "width": 210},
                 {"key": "opis", "text": "Опис", "width": 230}, {"key": "konto", "text": "Конто", "width": 220}, {"key": "in", "text": "Уплата", "width": 105, "anchor": "e"}, {"key": "out", "text": "Исплата", "width": 105, "anchor": "e"},
                 {"key": "status", "text": "Состојба", "width": 105}, {"key": "nalog", "text": "Налог", "width": 105}]
 
@@ -69,14 +69,14 @@ class Screen(Spisok):
     def polinja_forma(self, z):
         return [F("direction", "Вид", kind="combo", col=3, values=[("in", "Уплатница"), ("out", "Исплатница")], required=True), F("cash_desk_id", "Благајна", kind="combo", col=5, values=[(x["id"], x["name"]) for x in self.filtri.get("cash_desks", [])], required=True),
                 F("date", "Датум", kind="date", col=3, required=True), F("amount", "Износ", kind="money", col=3, chars=14, required=True)] \
-            + partner_polje(self.api, col=6, side_button=None) + [F("person", "Лице", col=6, help="Кој примил / предал ако не е партнер од шифрарникот.")] \
+            + partner_polje(self.api, col=6, side_button=None) + [F("person", "Лице", col=6, help="Кој примил / предал ако не е клиент од шифрарникот.")] \
             + konto_polje(self.api, required=True, col=7, side_button=("⏳ Отворени…", self._otvoreni)) + [F("cost_center_id", "Место на трошок", kind="combo", col=5, values=mesta(self.window)),
                F("match_line_id", "", kind="hidden"), F("doc_number", "Документ", col=4), F("description", "Опис", col=8, required=True)]
 
     def _otvoreni(self, panel):
         v = panel.get_values()
         if not v["partner_id"]:
-            self.status("Прво избери партнер.")
+            self.status("Прво избери клиент.")
             return
 
         def zemi(st):

@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """
-Поле за партнер (и за конто) со пребарување додека се куца.
+Поле за клиент (и за конто) со пребарување додека се куца.
 
-Човекот куца во самото поле; под него паѓа список. Партнерот го бара СЕРВЕРОТ
+Човекот куца во самото поле; под него паѓа список. Клиентот го бара СЕРВЕРОТ
 (`lookup/partners`), контата се влечат еднаш по прозорец и се бараат тука —
 сметководител куца „1200“ и веднаш Tab, а патот до серверот би го задоцнил
 секој ред од налогот.
@@ -32,7 +32,7 @@ _NAVIGACIJA = {"Up", "Down", "Return", "KP_Enter", "Escape", "Tab", "ISO_Left_Ta
 
 
 class KlientPole(ttk.Entry):
-    """Партнер."""
+    """Клиент."""
 
     def __init__(self, master, api, on_pick: Callable, textvariable: tk.StringVar | None = None,
                  width: int | None = None, dozvoli_prazno: bool = True, slobodno: bool = False):
@@ -125,7 +125,7 @@ class KlientPole(ttk.Entry):
         return str(k.get("name") or "")
 
     def _nema(self) -> str:
-        return "Нема таков партнер."
+        return "Нема таков клиент."
 
     # ── списокот ────────────────────────────────────────────────────────────
 
