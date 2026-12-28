@@ -125,7 +125,7 @@ def choose(parent, title: str, options, poraka: str = "") -> object | None:
     prozorec.update_idletasks()
     prozorec.geometry(f"560x{min(420, prozorec.winfo_reqheight())}")
     center_on(prozorec, parent.winfo_toplevel())
-    prozorec.grab_set()
+    zgrabi(prozorec)
     lista.focus_set()
     prozorec.wait_window(prozorec)
 
@@ -231,6 +231,42 @@ def center_on(window: tk.Misc, parent: tk.Misc | None = None) -> None:
 NASLOV_PX = 40
 
 
+def zgrabi(prozorec: tk.Toplevel) -> None:
+    """
+    `grab_set` што не ја заглавува програмата кога ќе се спушти.
+
+    ⚠ Tk го крие дијалогот заедно со спуштениот главен прозорец, но згработ
+    останува — а додека некој друг го држи, „врати“ од лентата со задачи се
+    игнорира. Програмата тогаш не се отвора повеќе (28.12.2026: „Нова верзија“
+    на екран + Win+D). Затоа скриен прозорец го пушта згработ, а го зема назад
+    кога пак ќе се покаже.
+    """
+    prozorec._chekaGrab = not prozorec.winfo_viewable()
+    if not prozorec._chekaGrab:
+        prozorec.grab_set()
+
+    def pokazan():
+        try:
+            if prozorec._chekaGrab and prozorec.winfo_viewable():
+                prozorec._chekaGrab = False
+                prozorec.grab_set()
+        except tk.TclError:
+            pass        # затворен во меѓувреме
+
+    def na_map(e):
+        if e.widget is prozorec and prozorec._chekaGrab:
+            prozorec.after_idle(pokazan)
+
+    def na_unmap(e):
+        # Само тој што го ДРЖИ: под вгнезден дијалог формата не смее да го земе прва.
+        if e.widget is prozorec and prozorec.grab_current() is prozorec:
+            prozorec.grab_release()
+            prozorec._chekaGrab = True
+
+    prozorec.bind("<Map>", na_map, add="+")
+    prozorec.bind("<Unmap>", na_unmap, add="+")
+
+
 def zemi_grab(prozorec: tk.Toplevel) -> None:
     """
     `grab_set` што по затворањето го враќа згработ на прозорецот под него.
@@ -238,7 +274,7 @@ def zemi_grab(prozorec: tk.Toplevel) -> None:
     остануваше немодална и под неа можеше да се отвори друг документ.
     """
     pred = prozorec.grab_current()
-    prozorec.grab_set()
+    zgrabi(prozorec)
     if pred is None or pred is prozorec:
         return
 

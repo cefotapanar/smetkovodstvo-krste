@@ -957,7 +957,8 @@ class MainWindow(tk.Tk):
                 self.status_update.pack(side="right", padx=(0, 14))
             self.status_update.configure(text=f"⬆ Нова верзија {latest} — ажурирај")
 
-            if self._update_offered != latest and not self._update_open:
+            # Спуштена програма не се прашува — ќе се понуди кога ќе се отвори.
+            if self._update_offered != latest and not self._update_open and self.state() != "iconic":
                 self._update_offered = latest
                 self._open_update(outdated=bool(info.get("outdated")))
         elif self.status_update.winfo_ismapped():

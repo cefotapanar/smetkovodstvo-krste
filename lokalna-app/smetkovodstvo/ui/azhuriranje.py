@@ -94,7 +94,7 @@ class UpdateDialog(tk.Toplevel):
 
         widgets.center_on(self, parent if parent is not None and parent.winfo_viewable()
                           else None)
-        self.grab_set()
+        widgets.zgrabi(self)
         self.focus_set()
 
         widgets.run_in_thread(self, work=lambda: updater.fetch_release(self.client),

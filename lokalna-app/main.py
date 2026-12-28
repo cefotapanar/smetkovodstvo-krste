@@ -53,6 +53,45 @@ def single_instance() -> bool:
     return ctypes.get_last_error() != ERROR_ALREADY_EXISTS
 
 
+def pokazi_ja_prvata() -> bool:
+    """
+    Втор клик на иконата: наместо само „веќе е отворен“, постоечкиот прозорец
+    доаѓа напред. Се бара по патеката на програмата, не само по насловот.
+    """
+    if sys.platform != "win32":
+        return False
+    from ctypes import wintypes
+    u, k = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
+    k.OpenProcess.restype = wintypes.HANDLE
+    k.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.c_void_p]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    najdeni = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def eden(h, _):
+        ime = ctypes.create_unicode_buffer(200)
+        u.GetWindowTextW(h, ime, 200)
+        if not u.IsWindowVisible(h) or not ime.value.startswith("Сметководство КРСТЕ"):
+            return True
+        pid = wintypes.DWORD()
+        u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+        p = k.OpenProcess(0x1000, False, pid.value)
+        if p:
+            pat, n = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+            if k.QueryFullProcessImageNameW(p, 0, pat, ctypes.byref(n)) \
+                    and pat.value.lower() == sys.executable.lower() and pid.value != os.getpid():
+                najdeni.append(h)
+            k.CloseHandle(p)
+        return True
+
+    u.EnumWindows(eden, 0)
+    for h in najdeni:
+        if u.IsIconic(h):
+            u.ShowWindowAsync(h, 9)     # SW_RESTORE
+        u.SetForegroundWindow(h)
+    return bool(najdeni)
+
+
 def try_saved_token(client: ApiClient) -> dict | None:
     """
     Тивка најава со запаметен токен.
@@ -174,6 +213,8 @@ def main() -> int:
     if not single_instance():
         # Втора копија: не ја допира ознаката „работам“ на првата.
         log.info("Веќе работи друга копија — оваа се затвора.")
+        if pokazi_ja_prvata():
+            return 1
         root = tk.Tk()
         root.withdraw()
         widgets.error(root, "Сметководство КРСТЕ веќе е отворен.\n"
