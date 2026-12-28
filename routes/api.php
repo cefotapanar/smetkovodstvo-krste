@@ -61,6 +61,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
                 Route::get('lookup/partners', 'partners')->name('lookup.partners');
                 Route::get('lookup/cost-centers', 'costCenters')->name('lookup.cost-centers');
                 Route::get('lookup/open-items', 'openItems')->name('lookup.open-items');
+                Route::get('lookup/rate', 'rate')->name('lookup.rate');
                 Route::get('confirmations', 'zaPotvrda')->middleware('permission:setup')->name('confirmations');
             });
 

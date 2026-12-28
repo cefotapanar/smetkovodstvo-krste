@@ -62,7 +62,7 @@ class Rasporedi(Prozorec):
         t = f"Вкупно {iznos(d['total'])} {'ден' if val == 'MKD' else val}"
         if val != "MKD":
             erp = (d.get("data") or {}).get("erp_rate")
-            t += f"   ·   среден курс на НБРСМ {fmt.broj(d['rate'], 4)}" + (f"  (во Крсте {fmt.broj(erp, 4)})" if erp else "")
+            t += f"   ·   {fmt.broj(d['total_mkd'], 2)} ден   ·   {d['rate_note']}: {fmt.broj(d['rate'], 4)}" + (f"  (во Крсте {fmt.broj(erp, 4)})" if erp else "")
         ttk.Label(g, text=t, style="Head.TLabel").pack(side="left")
         self.datum = DatumPole(g)
         self.datum.insert(0, d.get("tax_date") or d["date"])

@@ -88,6 +88,24 @@ class DatumPole(ttk.Entry):
     def delete(self, _first, _last=None) -> None:  # noqa: D102
         self.var.set("")
 
+    def na_promena(self, funkcija, zadrshka: int = 450) -> None:
+        """Јавува само кога датумот е ЦЕЛ и различен од последниот — не на секоја искуцана бројка."""
+        s = {"id": None, "pred": self.get()}
+
+        def proveri() -> None:
+            s["id"] = None
+            v = self.get()
+            if v != s["pred"] and len(v) == 10 and v[:2] in ("19", "20"):
+                s["pred"] = v
+                funkcija()
+
+        def smeneto(*_a) -> None:
+            if s["id"] is not None:
+                self.after_cancel(s["id"])
+            s["id"] = self.after(zadrshka, proveri)
+        self.var.trace_add("write", smeneto)
+        self.bind("<Destroy>", lambda _e: s["id"] is not None and self.after_cancel(s["id"]), add="+")
+
     # ── модел ↔ приказ ──────────────────────────────────────────────────────
 
     def _od_model(self) -> None:

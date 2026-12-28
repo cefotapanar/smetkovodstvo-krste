@@ -264,6 +264,27 @@ class VlezniTest extends TestCase
         $this->assertEquals([61.5, 60], [$this->doc(1)->rate, $this->doc(3)->rate], 'рачно внесениот останува');
     }
 
+    public function test_kurs_so_izvor_i_listata_se_polni_sama(): void
+    {
+        // Датумот на фактурата, не периодот за ДДВ кога е примена (31.01).
+        $this->v(1, [self::r('Стока', 100, 0, 'В00')], ['date' => '2027-01-14', 'tax_date' => '2027-01-31', 'partner' => self::STRANEC, 'currency' => 'EUR', 'rate' => 61.8]);
+        $this->assertSame([1, []], array_values($this->prezemi()));
+        $d = $this->doc(1);
+        $x = $this->as($this->u, $this->f)->getJson("/api/v1/r/invoices-in/{$d->id}")->assertOk()->json('data');
+        $this->assertEquals([61.5, 'среден курс на НБРСМ за 14.01.2027', 6150], [$x['rate'], $x['rate_note'], $x['total_mkd']]);
+
+        $k = fn ($v, $den) => $this->as($this->u, $this->f)->getJson("/api/v1/lookup/rate?currency={$v}&date={$den}")->assertOk()->json();
+        $this->assertEquals(['rate' => 56.7711, 'note' => 'среден курс на НБРСМ за 14.01.2027'], $k('USD', '2027-01-14'));
+        $this->assertSame(['rate' => null, 'note' => 'нема курс за 15.01.2027 — внеси го рачно'], $k('USD', '2027-01-15'));
+        ExchangeRate::create(['date' => '2027-01-15', 'currency' => 'USD', 'rate' => 57, 'source' => 'manual']);
+        $this->assertSame('од курсната листа за 15.01.2027, рачно внесен', $k('USD', '2027-01-15')['note']);
+        $this->assertStringContainsString('рачно внесен на документот (НБРСМ за 14.01.2027: 61,5000)', \App\Moduli\Kursevi::opis('EUR', 60.0, '2027-01-14'));
+
+        ExchangeRate::query()->delete();
+        \App\Moduli\Kursevi::dopolni();
+        $this->assertSame(2, ExchangeRate::where('source', 'nbrm')->count());
+    }
+
     public function test_smeneta_vo_krste_go_chuva_rasporedot(): void
     {
         $this->v(1, [self::r('Превоз', 1000, 180, 'В18'), self::r('Кафе', 100, 18, 'В18')]);

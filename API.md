@@ -277,7 +277,7 @@
 | `bank-rules` | `bank` | — | — |
 | `cash-desks` | `cash` | — | — |
 | `cash-vouchers` | `cash` | — | `preview-day` · `post-day` |
-| `rates` | `bank` | — | `fetch` (НБРСМ) |
+| `rates` | `bank` | — | `fetch` (НБРСМ); филтер `currency=EUR` или `main` (EUR, USD, GBP, CHF) |
 | `payment-orders` | `payment_orders` | `sent` · `unsent` | `preview-open` · `from-open` · `from-payroll` · `from-vat` · `preview-export` |
 | `fixed-assets` · `small-inventory` | `fixed_assets` | `dispose` | — |
 | `depreciation-runs` | `fixed_assets` | `preview` · `post` | — |
@@ -324,6 +324,7 @@
 | `GET vat/periods?year=` · `POST vat/submit` | `vat` | периоди; `{ period, note }` ја запишува пријавата и го книжи периодот |
 | `GET closing/month?year=&month=` · `POST closing/month/step` | `closing` | проверки; рачно штиклирање |
 | `GET closing/year?year=` · `POST closing/year/{closing_tax\|closing\|opening\|transfer}` | `closing` | `{ year, preview }` — чекори по ред |
+| `GET lookup/rate?currency=&date=` | — | `{ rate, note }` — курс точно за денот и од каде е; `rate: null` кога го нема. Документ во валута носи `rate_note` и `total_mkd` |
 | `POST exchange-differences` | `bank` | `{ date, preview }` курсни разлики |
 
 ### 3.13 Прилози 🏢

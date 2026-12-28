@@ -19,6 +19,10 @@ from .osnova import danes, den
 SHIRINI = {"date": 85, "money": 115, "int": 70, "pct": 70, "right": 95, "rate": 90, "text": 160}
 
 
+def pole_ime(t: str, z: dict) -> str:
+    return f"{z['code']} {z['name'].strip()}" if t == "account" else z["name"]
+
+
 def vrednost(k: dict, v) -> str:
     if v is None or v == "":
         return ""
@@ -135,6 +139,8 @@ class Screen(Screen):  # noqa: F811
         self.prikaz = Prikaz(desno)
         self.prikaz.pack(fill="both", expand=True)
         self.vrzi_taster("<F5>", lambda _e: self.kluch and self.pushti())
+        self._zakazan = None
+        self.bind("<Destroy>", lambda _e: self._zakazan and self.after_cancel(self._zakazan), add="+")
 
     def load(self) -> None:
         self.fetch(work=lambda: self.api.get("izvestai"), done=self._katalog)
@@ -171,11 +177,22 @@ class Screen(Screen):  # noqa: F811
                 w = DatumPole(self.par_r)
                 w.insert(0, stari.get(k) or {"from": f"{god}-01-01"}.get(k, danes()))
                 w.bind("<Return>", lambda _e: self.pushti(), add="+")
+                w.na_promena(self._sam)
                 zemi = w.get
             elif t in ("account", "partner", "cash_desk", "level", "side", "year", "vat_period", "id"):
                 if t in ("account", "partner"):
-                    idv = {"id": None}
-                    w = (KontoPole if t == "account" else KlientPole)(self.par_r, self.api, on_pick=lambda z, d=idv: d.update(id=z["id"] if z else None), width=34)
+                    # Задолжителниот клиент (конто) останува и кога се минува од еден извештај на друг.
+                    zap = stari.get(f"_{t}") if p["required"] else None
+                    idv = {"id": zap[0] if zap else None}
+
+                    def izbran(z, d=idv, t=t) -> None:
+                        d["id"] = z["id"] if z else None
+                        if z:
+                            stari[f"_{t}"] = (z["id"], pole_ime(t, z))
+                        self._sam()
+                    w = (KontoPole if t == "account" else KlientPole)(self.par_r, self.api, on_pick=izbran, width=34)
+                    if zap:
+                        w.postavi(zap[1])
                     zemi = lambda d=idv, w=w: d["id"] if w.get().strip() else None  # noqa: E731
                 else:
                     izb = {"level": NIVOA, "side": STRANI, "year": [(g, str(g)) for g in range(god, god - 8, -1)],
@@ -184,19 +201,35 @@ class Screen(Screen):  # noqa: F811
                     poc = next((i for i, (a, _b) in enumerate(izb) if str(a) == str(stari.get(k, {"level": "synthetic"}.get(t)))), 0)
                     if izb:
                         w.current(poc)
+                    w.bind("<<ComboboxSelected>>", lambda _e: self._sam())
                     zemi = lambda w=w, izb=izb: izb[w.current()][0] if w.current() >= 0 else None  # noqa: E731
             else:
                 w = ttk.Entry(self.par_r, width=8)
                 w.insert(0, "8" if k == "days" else "")
+                w.bind("<KeyRelease>", lambda _e: self._sam(500))
                 zemi = w.get
             w.pack(side="left", padx=(0, 14))
             self.polinja[k] = (zemi, p["required"], p["label"])
-        ttk.Button(self.par_r, text="Прикажи", style="Glavno.TButton", command=self.pushti).pack(side="left")
         for t, c in (("🖨 Печати", lambda: self._izvezi("html")), ("⬇ Excel", lambda: self._izvezi("xlsx"))):
             ttk.Button(self.par_r, text=t, command=c, width=11).pack(side="left", padx=(6, 0))
         widgets.zbij(self.par_r)
-        if all(not r or z() not in (None, "") for z, r, _l in self.polinja.values()):
-            self.pushti()
+        self._sam(0)
+
+    def _sam(self, zadrshka: int = 60) -> None:
+        """Без копче: штом е избрано што треба, извештајот излегува сам."""
+        if self._zakazan:
+            self.after_cancel(self._zakazan)
+        self._zakazan = self.after(zadrshka, self._sega)
+
+    def _sega(self) -> None:
+        self._zakazan = None
+        fali = next((l for z, r, l in self.polinja.values() if r and z() in (None, "")), None)
+        if fali is None:
+            self.pushti(tivko=True)
+            return
+        for w in self.prikaz.winfo_children():      # празен клиент под стар извештај би лажел чиј е
+            w.destroy()
+        self.pod.configure(text=f"Избери „{fali or 'пресметка'}“.")
 
     def _periodi(self, god: int) -> list:
         try:
@@ -225,18 +258,28 @@ class Screen(Screen):  # noqa: F811
             self._pamti[k] = v
         return out
 
-    def pushti(self) -> None:
+    def pushti(self, tivko: bool = False) -> None:
         p = self._par()
         if p is None:
             return
         self.status("Го пресметувам извештајот…")
-        self.fetch(work=lambda: self.api.get(f"izvestai/{self.kluch}", {**p, "format": "json"}, timeout=120), done=self._gotovo, fail=self._greska, posleden="izv")
+        self.fetch(work=lambda: self.api.get(f"izvestai/{self.kluch}", {**p, "format": "json"}, timeout=120), done=self._gotovo, fail=(self._tivko_greska if tivko else self._greska), posleden="izv")
 
     def _gotovo(self, r) -> None:
         d = r["data"]
         self.pod.configure(text=d.get("subtitle") or "")
         self.prikaz.prikazi(d)
         self.status("")
+
+    def _tivko_greska(self, e) -> None:
+        """Порака што никој не ја побарал не смее да искокне преку полето што се пополнува."""
+        if not hasattr(e, "first"):
+            self._greska(e)
+            return
+        self.status("")
+        for w in self.prikaz.winfo_children():
+            w.destroy()
+        self.pod.configure(text=f"⚠ {e.first()}")
 
     def _greska(self, e) -> None:
         if hasattr(e, "first"):

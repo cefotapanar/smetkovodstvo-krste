@@ -88,7 +88,7 @@ class Screen(Spisok):
 
     def polinja_forma(self, z):
         return [F("bank_account_id", "Сметка", kind="combo", col=4, values=[(b["id"], b["name"]) for b in self.filtri.get("bank_accounts", [])], required=True), F("number", "Број", col=2, required=True), F("date", "Датум", kind="date", col=2, required=True),
-                F("rate", "Курс (девизна)", kind="dec", col=2, chars=10, help="Само за девизна сметка; празно = средниот курс на НБРСМ."),
+                F("rate", "Курс (девизна)", kind="dec", col=2, chars=10, help="Само за девизна сметка; празно = средниот курс на НБРСМ за денот."),
                 F("opening", "Почетна состојба", kind="money", col=3, required=True, on_change=self._saldo), F("closing", "Крајна состојба", kind="money", col=3, required=True, on_change=self._saldo),
                 F("rows", "Ставки", kind="rows", gradi=self._lenta, on_change=self._saldo)]
 

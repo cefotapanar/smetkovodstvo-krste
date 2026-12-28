@@ -15,27 +15,40 @@ final class Kursevi
 {
     private const URL = 'https://www.nbrm.mk/KLServiceNOV/GetExchangeRate';
 
-    /** Курс што важи на денот: од тој ден или последниот пред него (викенд, празник). */
-    public static function za(string $valuta, string $datum): ?float
-    {
-        if ($valuta === 'MKD') {
-            return 1.0;
-        }
-        $r = ExchangeRate::where('currency', $valuta)->where('date', '<=', $datum)
-            ->where('date', '>=', Carbon::parse($datum)->subDays(7)->toDateString())->orderByDesc('date')->value('rate');
-
-        return $r === null ? null : (float) $r;
-    }
-
     /** Денот го нема во листата → се зема од НБРСМ. Паднат сервис не фрла: повикувачот кажува дека нема курс. */
     public static function zaIliPovlechi(string $valuta, string $datum): ?float
     {
-        $ima = ExchangeRate::where('currency', $valuta)->where('date', $datum)->exists();
-        if (! $ima && $datum <= now()->toDateString()) {
-            rescue(fn () => self::povlechi($datum, $datum), report: false);
+        if (self::naDen($valuta, $datum) === null) {
+            self::pripremi([$datum]);
         }
 
-        return self::za($valuta, $datum);
+        return self::naDen($valuta, $datum);
+    }
+
+    /**
+     * Секој ден од 1 јануари до денес да го има во листата — и деновите кога никој не ја отворил програмата.
+     * Нема задача на серверот: го вика секое барање, најмногу еднаш на час (`TouchApiToken`), по пратениот одговор.
+     */
+    public static function dopolni(): void
+    {
+        $denovi = [];
+        for ($d = now()->startOfYear(); $d->lte(now()); $d = $d->addDay()) {
+            $denovi[] = $d->toDateString();
+        }
+        self::pripremi($denovi);
+    }
+
+    /** Од каде е курсот на документот — човекот мора да го гледа, а не да погодува. */
+    public static function opis(string $valuta, float $kurs, string $datum): string
+    {
+        $r = ExchangeRate::where('currency', $valuta)->where('date', $datum)->first();
+        $den = date('d.m.Y', strtotime($datum));
+
+        return match (true) {
+            $r === null || abs((float) $r->rate - $kurs) >= 0.00005 => 'рачно внесен на документот'.($r ? ' (НБРСМ за '.$den.': '.number_format((float) $r->rate, 4, ',', '').')' : ''),
+            $r->source === 'nbrm' => "среден курс на НБРСМ за {$den}",
+            default => "од курсната листа за {$den}, рачно внесен",
+        };
     }
 
     /**
@@ -48,7 +61,7 @@ final class Kursevi
     public static function pripremi(array $denovi): void
     {
         $denovi = array_values(array_unique(array_filter($denovi, fn ($d) => $d && $d <= now()->toDateString())));
-        $ima = ExchangeRate::whereIn('date', $denovi)->distinct()->pluck('date')->map(fn ($d) => substr((string) $d, 0, 10))->all();
+        $ima = ExchangeRate::where('source', 'nbrm')->whereIn('date', $denovi)->distinct()->pluck('date')->map(fn ($d) => substr((string) $d, 0, 10))->all();
         $nema = array_diff($denovi, $ima);
         sort($nema);
         while ($nema) {

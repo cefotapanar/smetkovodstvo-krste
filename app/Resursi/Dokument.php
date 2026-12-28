@@ -10,6 +10,7 @@ use App\Moduli\Dokumenti;
 use App\Moduli\Knizi;
 use App\Moduli\Kontiranje;
 use App\Moduli\Krste;
+use App\Moduli\Kursevi;
 use App\Moduli\Raspored;
 use App\Moduli\Vidovi;
 use App\Support\Money;
@@ -160,6 +161,10 @@ class Dokument extends Resurs
         $r = $this->row($m);
         $r['data'] = $m->data ?? (object) [];
         $r['checked_by'] = $m->checker?->name;
+        if ($m->currency !== 'MKD') {
+            $r['rate_note'] = Kursevi::opis($m->currency, (float) $m->rate, Dokumenti::denZaKurs($m));
+            $r['total_mkd'] = round((float) $m->total * (float) $m->rate, 2);
+        }
         $r['rows'] = $m->rows->map(fn ($x) => [
             'id' => $x->id, 'code' => $x->code, 'code_label' => Vidovi::STAVKI[$x->code] ?? $x->code, 'description' => $x->description,
             'account_id' => $x->account_id, 'account' => self::konto($x->account), 'partner_id' => $x->partner_id, 'partner' => self::partner($x->partner),

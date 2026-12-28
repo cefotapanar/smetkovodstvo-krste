@@ -20,7 +20,7 @@ class Kursna(Spisok):
     shirina_forma = 480
 
     def filtri_lenta(self, lenta) -> None:
-        self.kombo(lenta, "currency", "Валута", [("", "Сите")] + [(v, v) for v in VALUTI[1:]], 8)
+        self.kombo(lenta, "currency", "Валута", [("main", "Главните")] + [(v, v) for v in VALUTI[1:]] + [("", "Сите")], 10)
 
     def koloni(self):
         return [{"key": "date", "text": "Датум", "width": 110}, {"key": "currency", "text": "Валута", "width": 90}, {"key": "rate", "text": "Среден курс", "width": 130, "anchor": "e"}, {"key": "source", "text": "Извор", "width": 120}]
@@ -40,7 +40,7 @@ class Kursna(Spisok):
         return {"date": danes(), "currency": "EUR"}
 
     def posebni(self):
-        return [("⬇ Преземи од НБРСМ", self.prezemi, "Средните курсеви за период."), ("± Курсни разлики", self.razliki, "Свод на девизните салда по курсот на денот.")] if self.moze_pisuva else []
+        return [("⬇ Преземи од НБРСМ", self.prezemi, "Листата се полни сама, секој ден. Ова е за постар период или кога некој ден фали."), ("± Курсни разлики", self.razliki, "Свод на девизните салда по курсот на денот.")] if self.moze_pisuva else []
 
     def prezemi(self) -> None:
         r = RecordDialog(self, "Преземи курсна листа од НБРСМ", [F("from", "Од", kind="date", col=6, required=True), F("to", "До", kind="date", col=6, required=True)],

@@ -34,7 +34,15 @@ final class Banka
             $s ??= new BankStatement(['firm_id' => $firm->id, 'created_by' => $user->id]);
             $s->fill(array_intersect_key($data, array_flip(['bank_account_id', 'number', 'date', 'opening', 'closing', 'rate', 'source'])));
             $s->year = (int) substr((string) $s->date, 0, 4);
-            $s->rate = $s->rate ?: 1;
+            $valuta = BankAccount::whereKey($s->bank_account_id)->value('currency') ?: 'MKD';
+            if ($valuta === 'MKD') {
+                $s->rate = 1;
+            } elseif (! $s->rate || (float) $s->rate == 1.0) {
+                // Без курс девизниот извод би се книжел 1 : 1 — милион пати поопасно од порака.
+                $den = substr((string) $s->date, 0, 10);
+                $s->rate = Kursevi::zaIliPovlechi($valuta, $den)
+                    ?? throw ValidationException::withMessages(['rate' => "Нема курс за {$valuta} на ".date('d.m.Y', strtotime($den)).' — внеси го рачно.']);
+            }
             if (BankStatement::where('bank_account_id', $s->bank_account_id)->where('year', $s->year)->where('number', $s->number)
                 ->when($s->id, fn ($q) => $q->where('id', '!=', $s->id))->exists()) {
                 throw ValidationException::withMessages(['number' => "Извод {$s->number}/{$s->year} за оваа сметка веќе постои."]);
@@ -97,7 +105,7 @@ final class Banka
             }, $i['entries']);
             $novi[] = self::save($firm, $user, [
                 'bank_account_id' => $ba->id, 'number' => $i['izvod_broj'], 'date' => $i['date'], 'opening' => $i['opening'] ?? 0,
-                'closing' => $i['closing'] ?? 0, 'rate' => Kursevi::za($ba->currency, $i['date']) ?? 1, 'source' => 'mt940', 'rows' => $rows,
+                'closing' => $i['closing'] ?? 0, 'rate' => null, 'source' => 'mt940', 'rows' => $rows,
             ])->id;
         }
 

@@ -110,6 +110,16 @@ class PariTest extends TestCase
         $this->api('DELETE', "r/payment-orders/{$n['id']}")->assertStatus(409);
     }
 
+    public function test_devizen_izvod_nikogash_ne_e_eden_na_eden(): void
+    {
+        \Illuminate\Support\Facades\Http::fake(['*nbrm*' => \Illuminate\Support\Facades\Http::response('', 500)]);
+        $b = $this->api('POST', 'r/bank-accounts', ['name' => 'Девизна', 'number' => '210064531010220', 'account_id' => $this->acc($this->f, '100'), 'currency' => 'EUR'])->assertCreated()->json('data.id');
+        $t = ['bank_account_id' => $b, 'number' => '1', 'date' => '2026-05-04', 'opening' => 0, 'closing' => 10, 'rows' => [['direction' => 'in', 'amount' => 10]]];
+        $this->api('POST', 'r/bank-statements', $t)->assertStatus(422)->assertJsonPath('message', 'Нема курс за EUR на 04.05.2026 — внеси го рачно.');
+        $this->api('POST', 'r/rates', ['date' => '2026-05-04', 'currency' => 'EUR', 'rate' => 61.5])->assertCreated();
+        $this->api('POST', 'r/bank-statements', $t)->assertCreated()->assertJsonPath('data.rate', 61.5);
+    }
+
     public function test_kursni_razliki(): void
     {
         $k = \App\Models\Partner::create(['firm_id' => $this->f->id, 'name' => 'DE GmbH', 'country' => 'DE'])->id;

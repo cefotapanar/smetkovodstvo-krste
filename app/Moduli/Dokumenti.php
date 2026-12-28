@@ -20,6 +20,15 @@ final class Dokumenti
 
     private const PARI = ['base', 'vat', 'cost', 'shelf', 'shelf_vat'];
 
+    /**
+     * Денот чиј курс важи: кај влезна е датумот на ФАКТУРАТА (МСС 21) — периодот за ДДВ знае да е подоцна,
+     * кога фактурата е примена. Кај издадена е денот на даночниот долг (чл. 20 и 31 ЗДДВ).
+     */
+    public static function denZaKurs(Document $d): string
+    {
+        return substr((string) (Vidovi::grupa($d->kind) === 'nabavka' ? $d->date : ($d->tax_date ?: $d->date)), 0, 10);
+    }
+
     public static function save(Firm $firm, User $user, array $data, ?Document $d = null): Document
     {
         if ($d && ! in_array($d->status, ['new', 'checked'], true)) {
@@ -39,8 +48,9 @@ final class Dokumenti
             $d->currency = $d->currency ?: 'MKD';
             $d->rate = $d->currency === 'MKD' ? 1 : ($d->rate ?: 1);
             if ($d->currency !== 'MKD' && (float) $d->rate == 1.0) {
-                $d->rate = Kursevi::zaIliPovlechi($d->currency, substr((string) ($d->tax_date ?: $d->date), 0, 10))
-                    ?? throw ValidationException::withMessages(['rate' => "Нема курс за {$d->currency} на {$d->date} — внеси го или повлечи курсна листа."]);
+                $den = self::denZaKurs($d);
+                $d->rate = Kursevi::zaIliPovlechi($d->currency, $den)
+                    ?? throw ValidationException::withMessages(['rate' => "Нема курс за {$d->currency} на ".date('d.m.Y', strtotime($den)).' — внеси го рачно.']);
             }
             // Изменет по проверката → пак чека проверка.
             $d->status = 'new';

@@ -6,6 +6,7 @@ use App\Actions\Ledger\OpenItems;
 use App\Actions\Journal\EntryRules;
 use App\Models\Account;
 use App\Models\BankAccount;
+use App\Moduli\Kursevi;
 use App\Models\BankStatement;
 use App\Models\CashDesk;
 use App\Models\CashVoucher;
@@ -74,6 +75,16 @@ class PomosController extends ApiController
         $p = Partner::ofFirm()->findOrFail($d['partner_id']);
 
         return response()->json(['data' => $items->list(Firm::current(), $p->id, isset($d['account_id']) ? (int) $d['account_id'] : null, false)]);
+    }
+
+    /** Курсот за денот, со изворот — формата го покажува пред зачувување. Нема → `rate: null`, не грешка. */
+    public function rate(Request $r): JsonResponse
+    {
+        $d = $r->validate(['currency' => ['required', 'string', 'size:3', 'alpha'], 'date' => ['required', 'date_format:Y-m-d', 'after:2000-01-01']]);
+        $v = strtoupper($d['currency']);
+        $k = Kursevi::zaIliPovlechi($v, $d['date']);
+
+        return response()->json(['rate' => $k, 'note' => $k === null ? 'нема курс за '.date('d.m.Y', strtotime($d['date'])).' — внеси го рачно' : Kursevi::opis($v, $k, $d['date'])]);
     }
 
     public function home(Request $r): JsonResponse

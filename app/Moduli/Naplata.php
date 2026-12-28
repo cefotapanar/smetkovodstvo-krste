@@ -135,7 +135,7 @@ final class Naplata
             ->selectRaw('l.account_id, a.code, a.name, l.partner_id, p.name as partner, p.is_related, l.currency, SUM(l.fc_amount) fc, SUM(l.debit) d, SUM(l.credit) c')->orderBy('a.code')->get();
         $out = [];
         foreach ($rows as $r) {
-            $kurs = Kursevi::za($r->currency, $naDen) ?? throw ValidationException::withMessages(['date' => "Нема курс за {$r->currency} на {$naDen}. Повлечи ја курсната листа."]);
+            $kurs = Kursevi::zaIliPovlechi($r->currency, $naDen) ?? throw ValidationException::withMessages(['date' => "Нема курс за {$r->currency} на {$naDen}. Внеси го во „Курсна листа“."]);
             $den = Money::cents($r->d) - Money::cents($r->c);
             $novo = (int) round(Money::cents($r->fc) * $kurs);
             if ($novo !== $den) {

@@ -44,7 +44,7 @@ class Karticka(Screen):
             w.insert(0, v)
             w.pack(side="left")
             w.bind("<Return>", lambda _e: self.load(), add="+")
-        ttk.Button(red, text="Прикажи", command=self.load).pack(side="left", padx=(12, 0))
+            w.na_promena(self.load)
         k = ttk.Frame(self)
         k.pack(fill="x", pady=(0, 8))
         grupi = [("🖨 Печати", self._pecati, None), ("⬇ Excel", self._excel, None)]
@@ -95,7 +95,8 @@ class Karticka(Screen):
             self.zbir.postavi([])
             return
         pat = f"cards/{'account' if self.vid == 'konto' else 'partner'}/{self.izbran['id']}"
-        self.fetch(work=lambda: self.api.get(pat, self._par()), done=self._prikazi, posleden="lista")
+        par = self._par()       # пред нишката: полињата на Tk се читаат само од главната
+        self.fetch(work=lambda: self.api.get(pat, par), done=self._prikazi, posleden="lista")
 
     def _prikazi(self, r) -> None:
         k = r["account" if self.vid == "konto" else "partner"]

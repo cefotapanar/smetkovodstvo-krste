@@ -21,7 +21,8 @@ class Kurs extends Resurs
 
     public function filter(Builder $q, Request $r): Builder
     {
-        return $this->period($q, $r)->when($r->query('currency'), fn ($b, $v) => $b->where('currency', strtoupper($v)))->orderByDesc('date')->orderBy('currency');
+        return $this->period($q, $r)->when($r->query('currency'), fn ($b, $v) => $v === 'main' ? $b->whereIn('currency', ['EUR', 'USD', 'GBP', 'CHF']) : $b->where('currency', strtoupper($v)))->orderByDesc('date')
+            ->orderByRaw("CASE currency WHEN 'EUR' THEN 0 WHEN 'USD' THEN 1 WHEN 'GBP' THEN 2 WHEN 'CHF' THEN 3 ELSE 4 END")->orderBy('currency');
     }
 
     public function rules(Request $r, ?Model $m): array

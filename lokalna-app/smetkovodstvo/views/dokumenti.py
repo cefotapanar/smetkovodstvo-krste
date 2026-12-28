@@ -94,6 +94,7 @@ class Dokumenti(Spisok):
         if self.so_partner:
             k += [{"key": "partner", "text": "Клиент", "width": 270}, {"key": "due", "text": "Доспева", "width": 85}]
         return k + [{"key": "opis", "text": "Опис", "width": 200}, {"key": "iznos", "text": "Износ", "width": 125, "anchor": "e", "sort": "num"},
+                    *([{"key": "kurs", "text": "Курс", "width": 70, "anchor": "e"}] if self.grupa in ("nabavka", "prodazba") else []),
                     {"key": "status", "text": "Состојба", "width": 150}, {"key": "nalog", "text": "Налог", "width": 110}, {"key": "izvor", "text": "Извор", "width": 60}]
 
     def red(self, z):
@@ -102,6 +103,7 @@ class Dokumenti(Spisok):
             tag = "bad_row"      # сменет или тргнат во Крсте по преземањето — не се книжи
         return {"id": z["id"], "date": z["date"], "number": z["number"] or "", "vid": z["kind_label"], "partner": (z.get("partner") or {}).get("name", ""), "due": z.get("due_date") or "",
                 "opis": z.get("description") or "", "iznos": den(z["total"]) + ("" if z["currency"] == "MKD" else f" {z['currency']}"), "iznos_raw": float(z["total"]),
+                "kurs": "" if z["currency"] == "MKD" else fmt_kurs(z["rate"]),
                 "status": z["status_label"] + (f" · {z['erp_note']}" if z.get("erp_note") else f" · распореди {z['unset']}" if z.get("unset") else ""), "nalog": (z.get("entry") or {}).get("label", ""), "izvor": "рачно" if z["source"] == "manual" else "ЕРП", "_tags": (tag,) if tag else ()}
 
     def opis_rezime(self, meta):
@@ -118,7 +120,7 @@ class Dokumenti(Spisok):
 
     def sodrzina(self, d):
         erp = (d.get("data") or {}).get("erp_rate") if isinstance(d.get("data"), dict) else None
-        val = "" if d["currency"] == "MKD" else f"{d['currency']} по курс {fmt_kurs(d['rate'])}" + (f" (во Крсте {fmt_kurs(erp)})" if erp else "")
+        val = "" if d["currency"] == "MKD" else f"курс {fmt_kurs(d['rate'])} — {d.get('rate_note') or ''}" + (f"; во Крсте {fmt_kurs(erp)}" if erp else "")
         opis = "   ·   ".join(x for x in (d.get("description") or "", f"доспева {datum(d['due_date'])}" if d.get("due_date") else "",
                                            f"период за ДДВ {datum(d['tax_date'])}" if d.get("tax_date") else "", val,
                                            f"налог {d['entry']['label']}" if d.get("entry") else "") if x)
@@ -130,6 +132,8 @@ class Dokumenti(Spisok):
             v = round(v - nashe, 2)
         zb = [("Без ДДВ", den(b)), ("ДДВ", den(v)), ("ВКУПНО СО ДДВ", f"{den(b + v)} {'ден' if d['currency'] == 'MKD' else d['currency']}")] if v or self.grupa in ("prodazba", "nabavka") else \
             [("Набавна", den(suma(rows, "cost"))), ("МАЛОПРОДАЖНА", den(suma(rows, "shelf")))] if suma(rows, "cost", "shelf") else [("ВКУПНО", den(d["total"]))]
+        if d.get("total_mkd"):
+            zb.insert(-1, ("Во денари", f"{den(d['total_mkd'])} ден"))
         return {"naslov": " · ".join(x for x in (d["kind_label"], d["number"] or "", datum(d["date"]), (d.get("partner") or {}).get("name", "")) if x), "opis": opis, "status": d["status_label"],
                 "redovi": [{"code": r["code_label"] + ({"D": " (должи)", "P": " (побарува)"}.get(r.get("side") or "", "")), "opis": r.get("description") or "", "konto": konto_t(r.get("account")),
                             "partner": (r.get("partner") or {}).get("name", ""), "tax": (r.get("tax_code") or {}).get("code", "") if isinstance(r.get("tax_code"), dict) else r.get("tax_code") or "",
@@ -176,15 +180,16 @@ class Dokumenti(Spisok):
         vidovi = [(k["key"], k["label"]) for k in self._vidovi.values()]
         self._vid = z["kind"] if z else self._vid_pocetok()
         p = [F("kind", "Вид", kind="combo", col=4, values=vidovi, required=True, on_change=self._smenet_vid),
-             F("number", "Број", col=3, required=self.so_partner and self.grupa != "presmetki"), F("date", "Датум", kind="date", col=2, required=True, on_change=self._datum)]
+             F("number", "Број", col=3, required=self.so_partner and self.grupa != "presmetki"), F("date", "Датум", kind="date", col=2, required=True, on_change=lambda pn, v: (self._datum(pn, v), self._kurs(pn, v)))]
         if self.so_partner:
             p += [F("due_date", "Доспева", kind="date", col=2),
                   F("partner_id", "", kind="hidden"),
                   F("partner", "Клиент", kind="klient", col=6, id_key="partner_id", api=self.api, on_pick=self._partner, required=self.grupa != "presmetki")]
         if self.grupa in ("prodazba", "nabavka"):
-            p += [F("tax_date", "Датум за ДДВ", kind="date", col=2, help="Само ако периодот за ДДВ е друг од датумот на фактурата (чл. 34 ЗДДВ: влезен ДДВ кога фактурата е примена).")]
+            p += [F("tax_date", "Датум за ДДВ", kind="date", col=2, on_change=self._kurs, help="Само ако периодот за ДДВ е друг од датумот на фактурата (чл. 34 ЗДДВ: влезен ДДВ кога фактурата е примена).")]
         if self.so_partner:
-            p += [F("currency", "Валута", kind="combo", col=2, values=VALUTI), F("rate", "Курс", kind="dec", col=2, chars=10, help="Празно = средниот курс на НБРСМ за датумот.")]
+            p += [F("currency", "Валута", kind="combo", col=2, values=VALUTI, on_change=self._kurs), F("rate", "Курс", kind="dec", col=2, chars=10, help="Се полни сам: средниот курс на НБРСМ за датумот. Смее да се смени."),
+                  F("kurs_od", "Курсот е", readonly=True, col=6)]
         p += [F("description", "Опис", col=8 if self.so_partner else 6), F("card", "Од тоа платено со картичка", kind="money", col=4, chars=14)]
         p += [F("rows", "Ставки", kind="rows", gradi=self._lenta, on_change=self._zbir),
               F("allow_duplicate", "Дозволи ист број од ист клиент", kind="check", col=6), zbir_ui.pole()]
@@ -193,7 +198,7 @@ class Dokumenti(Spisok):
     def vrednosti_forma(self, z):
         if z is None:
             return {"kind": self._vid_pocetok(), "date": danes(), "currency": "MKD", "rate": ""}
-        return {**{k: z.get(k) for k in ("kind", "number", "date", "tax_date", "due_date", "currency", "description")}, "rate": "" if z["currency"] == "MKD" else z["rate"],
+        return {"kurs_od": z.get("rate_note") or "", **{k: z.get(k) for k in ("kind", "number", "date", "tax_date", "due_date", "currency", "description")}, "rate": "" if z["currency"] == "MKD" else z["rate"],
                 "partner_id": (z.get("partner") or {}).get("id", ""), "partner": (z.get("partner") or {}).get("name", ""), "card": (z.get("data") or {}).get("card") or "",
                 "rows": [{**{k: r.get(k) for k in ("code", "description", "side", "stock", "match_line_id", "base", "vat", "cost", "shelf", "shelf_vat")},
                           "account_id": (r.get("account") or {}).get("id", ""), "account_id_ime": konto_t(r.get("account")),
@@ -277,6 +282,24 @@ class Dokumenti(Spisok):
             return
         self._denovi = int(p.get("payment_days") or 0)
         self._datum(panel, None)
+
+    def _kurs(self, panel, _v) -> None:
+        """Средниот курс на денот, со изворот до него — да се знае кој е и од каде."""
+        if "rate" not in panel.vars:
+            return
+        v = panel.get_values()
+        val, dat = v.get("currency") or "MKD", (v.get("date") if self.grupa == "nabavka" else v.get("tax_date") or v.get("date")) or ""
+        if val == "MKD":
+            panel.set_values({"rate": "", "kurs_od": ""})
+            return
+        if len(dat) != 10 or dat < "2000":
+            return
+
+        def gotovo(r) -> None:
+            sega = panel.get_values() if panel.winfo_exists() else {}
+            if sega.get("currency") == val:
+                panel.set_values({"rate": r["rate"] or "", "kurs_od": r["note"]})
+        self.fetch(work=lambda: self.api.get("lookup/rate", {"currency": val, "date": dat}), done=gotovo, fail=lambda _e: None, posleden="kurs")
 
     def _datum(self, panel, _v) -> None:
         d = panel.get_values().get("date")
