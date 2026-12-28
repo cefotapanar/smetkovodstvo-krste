@@ -39,6 +39,6 @@ class ErpRecord extends Model
     /** Посебно, зашто `Krste::zapishi` новите ги внесува со `insert()`. */
     public static function tekst(string $label, array $d): string
     {
-        return Transliterator::kolona($label, $d['code'] ?? null, $d['tax_id'] ?? null, $d['barcode'] ?? null, $d['phone'] ?? null);
+        return Transliterator::kolona($label, $d['code'] ?? null, $d['tax_id'] ?? null, $d['barcode'] ?? null, $d['phone'] ?? null, $d['partner']['tax_id'] ?? null);
     }
 }

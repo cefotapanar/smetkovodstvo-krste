@@ -39,13 +39,37 @@ def _crtez(znak: str, golemina: int, podloga: str | None):
     return o
 
 
-def slika(widget: tk.Misc, znak: str, golemina: int = 32):
+def _so_broj(o, broj: int):
+    """Црвен број горе десно; платното се шири на двете страни за знакот да остане во средина."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    t, g, k = tekst_broj(broj), o.height, 4
+    f = ImageFont.truetype(os.path.join(os.path.dirname(_FONT), "segoeuib.ttf"), 13 * k)
+    v = 20
+    w = max(v, round(f.getlength(t) / k) + 10)
+    z = Image.new("RGBA", (w * k, v * k))
+    c = ImageDraw.Draw(z)
+    c.rounded_rectangle((0, 0, w * k - 1, v * k - 1), radius=v * k // 2, fill="#D92D20")
+    c.text((w * k / 2, v * k / 2), t, font=f, fill="#FFFFFF", anchor="mm")
+    p = Image.new("RGBA", (g + 2 * (w - 6), g))
+    p.alpha_composite(o, (w - 6, 0))
+    p.alpha_composite(z.resize((w, v), Image.LANCZOS), (p.width - w, 0))
+    return p
+
+
+def tekst_broj(n: int) -> str:
+    return str(n) if n < 1000 else "999+"
+
+
+def slika(widget: tk.Misc, znak: str, golemina: int = 32, broj: int = 0):
     """PhotoImage или None. ⚠ Повикувачот ја чува (`w.slika = …`), инаку Tk ја губи."""
     try:
         from PIL import ImageTk
 
         # Дел од знаците се темни (👥, 📓) — во темниот изглед одат на светла плочка.
         o = _crtez(znak, golemina, "#E4DDF3" if theme.temna() else None)
+        if o and broj:
+            o = _so_broj(o, broj)
         return ImageTk.PhotoImage(o, master=widget) if o else None
     except Exception:  # noqa: BLE001 — украс: без него останува текстот
         return None

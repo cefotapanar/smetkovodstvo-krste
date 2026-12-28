@@ -2,13 +2,18 @@
 
 namespace App\Moduli;
 
+use App\Actions\Journal\StornoEntry;
+use App\Exceptions\DocumentLocked;
 use App\Models\AuditLog;
+use App\Models\Document;
 use App\Models\ErpConnection;
 use App\Models\ErpRecord;
 use App\Models\Firm;
 use App\Models\Item;
 use App\Models\Partner;
 use App\Models\PartnerAccount;
+use App\Models\User;
+use App\Support\Money;
 use App\Support\Smetka;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\DB;
@@ -17,7 +22,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Преземање од ЕРП-от „Управник КРСТЕ“: клиенти и артикли (документите одат низ `Sandace`).
+ * Преземање од ЕРП-от „Управник КРСТЕ“: клиенти, артикли и документите означени таму со „Книжи“ (KONEKTOR.md).
  *
  * Сметководството ВЛЕЧЕ, ЕРП-от само нуди — паднат сервер од едната страна не го
  * запира другиот. Два чекора, намерно раздвоени:
@@ -33,7 +38,17 @@ final class Krste
     public const VIDOVI = [
         'customer' => ['label' => 'Клиенти', 'pat' => 'customers', 'screen' => 'partneri'],
         'item'     => ['label' => 'Артикли', 'pat' => 'items', 'screen' => 'artikli'],
+        'sales_invoice' => ['label' => 'Излезни фактури', 'pat' => 'documents/sales_invoice', 'screen' => 'fakturi', 'doc' => true],
     ];
+
+    /** По колку документи се заклучуваат во ЕРП-от со едно барање. */
+    private const PO_DOKUMENTI = 200;
+
+    /** @return list<string> видовите што се документи (true) или шифрарници (false) */
+    public static function vidovi(bool $dokumenti): array
+    {
+        return array_keys(array_filter(self::VIDOVI, fn ($v) => ! empty($v['doc']) === $dokumenti));
+    }
 
     public const ZAGLAVIE = 'X-Smetkovodstvo-Kluc';
 
@@ -73,17 +88,23 @@ final class Krste
         return $c;
     }
 
-    private static function zemi(string $url, string $token, string $pat, array $q = []): array
+    /** @param array|null $telo  null = читање */
+    private static function zemi(string $url, string $token, string $pat, array $q = [], ?array $telo = null, bool $mozeNema = false): array
     {
         $ne = fn (string $t) => ValidationException::withMessages(['krste' => $t]);
         try {
-            $r = Http::withHeaders([self::ZAGLAVIE => $token])->withUserAgent('SmetkovodstvoKRSTE/'.config('version.number'))
-                ->acceptJson()->withoutRedirecting()->connectTimeout(5)->timeout(25)->get("{$url}/api/v1/smetkovodstvo".($pat ? "/{$pat}" : ''), $q);
+            $h = Http::withHeaders([self::ZAGLAVIE => $token])->withUserAgent('SmetkovodstvoKRSTE/'.config('version.number'))
+                ->acceptJson()->withoutRedirecting()->connectTimeout(5)->timeout(25);
+            $adresa = "{$url}/api/v1/smetkovodstvo".($pat ? "/{$pat}" : '');
+            $r = $telo === null ? $h->get($adresa, $q) : $h->post($adresa, $telo);
         } catch (ConnectionException) {
             throw $ne('Крсте не одговара. Пробај повторно подоцна.');
         }
         if ($r->status() === 401) {
             throw $ne('Крсте го одби клучот. Направи нов: Крсте → Подесувања → Сметководство.');
+        }
+        if ($mozeNema && $r->status() === 404) {
+            return ['data' => [], 'next' => null];      // ЕРП-от уште го нема тоа копче „Книжи“
         }
         if (! $r->ok() || ! is_array($r->json())) {
             throw $ne("Крсте врати грешка ({$r->status()}).");
@@ -94,7 +115,8 @@ final class Krste
 
     // ── освежи: што нуди ЕРП-от ─────────────────────────────────────────────
 
-    public static function osvezi(Firm $f): void
+    /** @param bool $samoDokumenti  брза проверка (на секои две минути) — шифрарниците се цели списоци */
+    public static function osvezi(Firm $f, bool $samoDokumenti = false): void
     {
         $c = ErpConnection::ofFirm($f)->first() ?? throw ValidationException::withMessages(['krste' => 'Врската со Крсте не е поставена.']);
         try {
@@ -102,10 +124,13 @@ final class Krste
             // ги прогласи останатите за „избришани во Крсте“.
             $site = [];
             foreach (self::VIDOVI as $vid => $v) {
+                if ($samoDokumenti && empty($v['doc'])) {
+                    continue;
+                }
                 $site[$vid] = [];
                 $po = 0;
                 do {
-                    $o = self::zemi($c->url, $c->token, $v['pat'], ['after' => $po]);
+                    $o = self::zemi($c->url, $c->token, $v['pat'], ['after' => $po], mozeNema: ! empty($v['doc']));
                     if (! isset($o['data']) || ! is_array($o['data'])) {
                         throw ValidationException::withMessages(['krste' => 'Крсте врати неочекуван одговор.']);
                     }
@@ -124,13 +149,13 @@ final class Krste
             throw $e;
         }
 
-        DB::transaction(function () use ($f, $c, $site) {
+        DB::transaction(function () use ($f, $c, $site, $samoDokumenti) {
             // Заклучување: почетната на два компјутера знае да освежи во ист миг.
             $c = ErpConnection::whereKey($c->id)->lockForUpdate()->first();
             foreach ($site as $vid => $zapisi) {
                 self::zapishi($f, $vid, $zapisi, $c->first_sync_at !== null);
             }
-            $c->update(['last_sync_at' => now(), 'first_sync_at' => $c->first_sync_at ?? now(), 'last_error' => null]);
+            $c->update(['last_error' => null] + ($samoDokumenti ? [] : ['last_sync_at' => now(), 'first_sync_at' => $c->first_sync_at ?? now()]));
         }, 3);
     }
 
@@ -139,15 +164,18 @@ final class Krste
         $ima = ErpRecord::ofFirm($f)->where('kind', $vid)->get()->keyBy('external_id');
         $novi = [];
         foreach ($zapisi as $id => $r) {
-            $koristen = (bool) ($r['used'] ?? false);
-            unset($r['used']);     // не е податок за записот: прва фактура не го прави „сменет“
+            $dok = ! empty(self::VIDOVI[$vid]['doc']);
+            $koristen = $dok || ($r['used'] ?? false);
+            // Не се податок за записот: прва фактура не го прави клиентот „сменет“, заклучувањето — документот.
+            unset($r['used'], $r['state']);
+            $ime = mb_substr($dok ? trim(($r['number'] ?? '').' '.($r['partner']['name'] ?? '')) : (string) $r['name'], 0, 255);
             $h = hash('sha256', json_encode($r, JSON_UNESCAPED_UNICODE));
             $e = $ima->get($id);
             if ($e === null) {
-                $novi[] = ['firm_id' => $f->id, 'kind' => $vid, 'external_id' => $id, 'label' => mb_substr((string) $r['name'], 0, 255), 'data' => json_encode($r, JSON_UNESCAPED_UNICODE),
-                    'search' => ErpRecord::tekst((string) $r['name'], $r), 'hash' => $h, 'offered' => $koristen || $vekje, 'created_at' => now(), 'updated_at' => now()];
+                $novi[] = ['firm_id' => $f->id, 'kind' => $vid, 'external_id' => $id, 'label' => $ime, 'data' => json_encode($r, JSON_UNESCAPED_UNICODE),
+                    'search' => ErpRecord::tekst($ime, $r), 'hash' => $h, 'offered' => $koristen || $vekje, 'created_at' => now(), 'updated_at' => now()];
             } elseif ($e->hash !== $h || $e->gone || ($koristen && ! $e->offered)) {
-                $e->update(['data' => $r, 'hash' => $h, 'label' => mb_substr((string) $r['name'], 0, 255), 'gone' => false, 'offered' => $e->offered || $koristen]);
+                $e->update(['data' => $r, 'hash' => $h, 'label' => $ime, 'gone' => false, 'offered' => $e->offered || $koristen]);
             }
         }
         foreach (array_chunk($novi, 200) as $d) {
@@ -166,7 +194,7 @@ final class Krste
         $c = self::ima() ? ErpConnection::ofFirm($f)->first() : null;
         $o = ['connected' => $c !== null, 'url' => $c?->url, 'last_sync_at' => $c?->last_sync_at?->toIso8601String(), 'last_error' => $c?->last_error, 'kinds' => []];
         foreach ($c ? self::VIDOVI : [] as $k => $v) {
-            $red = ['key' => $k, 'label' => $v['label'], 'screen' => $v['screen']];
+            $red = ['key' => $k, 'label' => $v['label'], 'screen' => $v['screen'], 'doc' => ! empty($v['doc'])];
             foreach (array_keys(ErpRecord::SOSTOJBI) as $s) {
                 $red[$s] = ErpRecord::ofFirm($f)->where('kind', $k)->voSostojba($s)->count();
             }
@@ -180,6 +208,9 @@ final class Krste
     public static function redovi(Firm $f, string $vid, iterable $zapisi): array
     {
         $zapisi = collect($zapisi);
+        if (! empty(self::VIDOVI[$vid]['doc'])) {
+            return self::redoviDokumenti($f, $vid, $zapisi);
+        }
         $edb = $vid === 'customer' ? $zapisi->map(fn ($e) => self::edb($e->data['tax_id'] ?? null))->filter()->unique()->values() : collect();
         $isti = $edb->isEmpty() ? collect() : Partner::ofFirm($f)->whereIn('tax_id', $edb)->get()->keyBy('tax_id');
 
@@ -221,11 +252,14 @@ final class Krste
      * @param  list<int>|null  $ids  null = сите во состојбата
      * @return array{imported: int, errors: list<array{id: int, label: string, message: string}>}
      */
-    public static function uvezi(Firm $f, string $vid, string $sostojba, ?array $ids): array
+    public static function uvezi(Firm $f, string $vid, string $sostojba, ?array $ids, ?User $u = null): array
     {
         $q = ErpRecord::ofFirm($f)->where('kind', $vid)->voSostojba($sostojba)->when($ids !== null, fn ($b) => $b->whereIn('id', $ids))->orderBy('external_id');
         $n = 0;
         $greshki = [];
+        if (! empty(self::VIDOVI[$vid]['doc'])) {
+            return self::uveziDokumenti($f, $vid, $sostojba, $q->pluck('id')->all(), $u ?? throw new \LogicException('Документ се презема со корисник.'));
+        }
         foreach ($q->pluck('id') as $id) {
             try {
                 $n += DB::transaction(function () use ($f, $vid, $id, $sostojba) {
@@ -234,8 +268,7 @@ final class Krste
                     if ($e === null) {
                         return 0;
                     }
-                    $lokalen = $vid === 'customer' ? self::klient($f, $e) : self::artikl($f, $e);
-                    $e->update(['local_id' => $lokalen, 'imported_hash' => $e->hash, 'imported_data' => $e->data, 'imported_at' => now(), 'skipped_at' => null]);
+                    self::prezemen($e, $vid === 'customer' ? self::klient($f, $e) : self::artikl($f, $e));
 
                     return 1;
                 }, 3);
@@ -248,6 +281,176 @@ final class Krste
         }
 
         return ['imported' => $n, 'errors' => $greshki];
+    }
+
+    private static function prezemen(ErpRecord $e, int $lokalen): void
+    {
+        $e->update(['local_id' => $lokalen, 'imported_hash' => $e->hash, 'imported_data' => $e->data, 'imported_at' => now(), 'skipped_at' => null]);
+    }
+
+    // ── документи ───────────────────────────────────────────────────────────
+
+    private static function redoviDokumenti(Firm $f, string $vid, \Illuminate\Support\Collection $zapisi): array
+    {
+        $rachni = Document::where('firm_id', $f->id)->whereIn('kind', Vidovi::vo(Vidovi::grupa($vid)))->where('source', '!=', 'erp')->whereNotIn('status', ['withdrawn', 'ignored'])
+            ->whereIn('number', $zapisi->map(fn ($e) => $e->data['number'] ?? null)->filter())->pluck('number')->flip();
+        $nashi = Document::where('firm_id', $f->id)->whereIn('id', $zapisi->pluck('local_id')->filter())->get()->keyBy('id');
+
+        return $zapisi->map(function (ErpRecord $e) use ($rachni, $nashi) {
+            $z = [];
+            if ($e->local_id === null && $rachni->has($e->data['number'] ?? '')) {
+                $z[] = 'веќе има рачно внесен документ со ист број';
+            }
+            if ($g = self::neispraven($e->data)) {
+                $z[] = $g;
+            }
+            if ($d = $nashi->get($e->local_id)) {
+                $z[] = mb_strtolower(\App\Resursi\Dokument::SOSTOJBI[$d->status] ?? $d->status);
+            }
+
+            return ['id' => $e->id, 'external_id' => $e->external_id, 'local_id' => $e->local_id, 'data' => $e->data, 'note' => implode(' · ', $z), 'gone' => $e->gone,
+                'imported_at' => $e->imported_at?->toIso8601String()];
+        })->all();
+    }
+
+    /** Зошто документот не смее во книгите (договорот е во KONEKTOR.md) — null кога е исправен. */
+    private static function neispraven(array $d): ?string
+    {
+        $zbir = 0;
+        foreach ($d['rows'] ?? [] as $r) {
+            $red = Money::cents($r['base'] ?? 0) + Money::cents($r['vat'] ?? 0);
+            $zbir += $red;
+            if (($r['code'] ?? '') === 'rounding') {
+                if (abs($red) > 100) {
+                    return 'заокружувањето е поголемо од 1 денар';
+                }
+            } elseif (empty($r['tax_code'])) {
+                return 'ставка без даночна шифра (0 % ДДВ — зошто?)';
+            }
+        }
+        if (empty($d['rows'])) {
+            return 'нема ставки';
+        }
+        if (! preg_match('/^([A-Z]{2})?$/', (string) ($d['partner']['country'] ?? ''))) {
+            return 'земјата на клиентот не е код од две букви';
+        }
+
+        return $zbir === Money::cents($d['total'] ?? 0) ? null : 'збирот на ставките не е вкупното на документот';
+    }
+
+    /**
+     * Прво ЕРП-от ги заклучува, па влегуваат тука. Прекин меѓу двете не прави штета: заклучен
+     * документ што го немаме и понатаму се нуди како нов, а второто заклучување е безбедно.
+     *
+     * @param  list<int>  $ids
+     */
+    private static function uveziDokumenti(Firm $f, string $vid, string $sostojba, array $ids, User $u): array
+    {
+        $c = ErpConnection::ofFirm($f)->first() ?? throw ValidationException::withMessages(['krste' => 'Врската со Крсте не е поставена.']);
+        $pat = self::VIDOVI[$vid]['pat'];
+        $n = 0;
+        $greshki = [];
+        $ne = function (ErpRecord $e, string $t) use (&$greshki) {
+            $greshki[] = ['id' => $e->id, 'label' => $e->label, 'message' => $t];
+        };
+        foreach (array_chunk($ids, self::PO_DOKUMENTI) as $del) {
+            $zapisi = ErpRecord::ofFirm($f)->whereIn('id', $del)->orderBy('external_id')->get()->filter(function ($e) use ($ne) {
+                $g = self::neispraven($e->data);
+                $g && $ne($e, $g);
+
+                return $g === null;
+            });
+            if ($zapisi->isEmpty()) {
+                continue;
+            }
+            try {
+                $o = self::zemi($c->url, $c->token, "{$pat}/take", telo: ['documents' => $zapisi->map(fn ($e) => ['id' => $e->external_id, 'hash' => $e->data['hash'] ?? ''])->values()->all()]);
+            } catch (ValidationException $x) {
+                if ($n === 0 && $greshki === []) {
+                    throw $x;
+                }
+                $zapisi->each(fn ($e) => $ne($e, $x->validator->errors()->first()));
+                break;
+            }
+            $po = collect($o['data'] ?? [])->keyBy('id');
+            $pusti = [];
+            foreach ($zapisi as $e) {
+                if (empty($po[$e->external_id]['ok'])) {
+                    $ne($e, ($po[$e->external_id]['message'] ?? null) ?: 'Крсте не го даде документот — провери повторно.');
+
+                    continue;
+                }
+                try {
+                    $n += DB::transaction(function () use ($f, $vid, $e, $sostojba, $u) {
+                        $sega = ErpRecord::ofFirm($f)->voSostojba($sostojba)->lockForUpdate()->find($e->id);
+                        if ($sega === null) {
+                            return 0;       // двоен клик или втор компјутер
+                        }
+                        if ($sega->hash !== $e->hash) {
+                            throw ValidationException::withMessages(['krste' => 'Сменет во меѓувреме — преземи го пак.']);
+                        }
+                        self::soKlient($f, (int) ($e->data['partner']['id'] ?? 0));
+                        $r = Sandace::primi($f, $u, ['kind' => $vid, 'external_id' => (string) $e->external_id, 'rows' => array_map(
+                            fn ($x) => ($x['code'] ?? '') === 'rounding' ? ['code' => 'other', 'description' => 'Заокружување'] + $x : $x, $e->data['rows'])] + $e->data);
+                        self::prezemen($sega, $r['id']);
+
+                        return 1;
+                    }, 3);
+                } catch (ValidationException|DocumentLocked $x) {
+                    $ne($e, $x instanceof ValidationException ? $x->validator->errors()->first() : $x->getMessage());
+                    if ($e->local_id === null) {
+                        $pusti[] = $e->external_id;
+                    }
+                }
+            }
+            if ($pusti) {
+                rescue(fn () => self::zemi($c->url, $c->token, "{$pat}/release", telo: ['ids' => $pusti]));
+            }
+        }
+        if ($n) {
+            AuditLog::note('преземање од Крсте', 'documents', null, self::VIDOVI[$vid]['label'].": {$n}");
+        }
+
+        return ['imported' => $n, 'errors' => $greshki];
+    }
+
+    /** Клиентот на документот што уште не е преземен влегува со сите податоци, не само со оние од фактурата. */
+    private static function soKlient(Firm $f, int $erpId): void
+    {
+        $e = $erpId && self::partner($f, $erpId) === null ? ErpRecord::ofFirm($f)->where('kind', 'customer')->where('external_id', $erpId)->whereNull('local_id')->first() : null;
+        if ($e) {
+            self::prezemen($e, self::klient($f, $e));
+        }
+    }
+
+    /** Преземен документ назад во ЕРП-от: прокнижениот се сторнира, таму се отклучува, и пак се нуди. */
+    public static function vrati(Document $d, User $u): void
+    {
+        $f = Firm::findOrFail($d->firm_id);
+        $e = $d->source === 'erp' && ! empty(self::VIDOVI[$d->kind]['doc']) ? ErpRecord::ofFirm($f)->where('kind', $d->kind)->where('local_id', $d->id)->first() : null;
+        if ($e === null) {
+            throw new DocumentLocked('Документот не е преземен од Крсте.');
+        }
+        $c = ErpConnection::ofFirm($f)->first() ?? throw ValidationException::withMessages(['krste' => 'Врската со Крсте не е поставена.']);
+
+        DB::transaction(function () use ($d, $u, $e, $c) {
+            $d = Document::with('entry')->whereKey($d->id)->firstOrFail();
+            if ($d->status === 'posted') {
+                app(StornoEntry::class)->run($d->entry, $u, null, "Вратен во Крсте: {$d->number}");
+            }
+            $d = Document::whereKey($d->id)->lockForUpdate()->firstOrFail();
+            if ($d->journal_entry_id !== null) {
+                throw new DocumentLocked('Документот штотуку е прокнижен — пробај пак.');
+            }
+            $d->update(['status' => 'withdrawn']);
+            $e->update(['local_id' => null, 'imported_hash' => null, 'imported_data' => null, 'imported_at' => null, 'skipped_at' => null]);
+            // Последно: ако Крсте не одговори или одбие, сè погоре се враќа.
+            $o = self::zemi($c->url, $c->token, self::VIDOVI[$d->kind]['pat'].'/release', telo: ['ids' => [$e->external_id]]);
+            $r = collect($o['data'] ?? [])->firstWhere('id', $e->external_id);
+            if (empty($r['ok'])) {
+                throw new DocumentLocked(($r['message'] ?? null) ?: 'Крсте не го отклучи документот.');
+            }
+        });
     }
 
     public static function preskokni(Firm $f, string $vid, array $ids, bool $da): int

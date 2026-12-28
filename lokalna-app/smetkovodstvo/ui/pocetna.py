@@ -47,19 +47,34 @@ class Pocetna(ttk.Frame):
         site = [s for _g, st in nav.visible_menu(self.window.permissions) for s in st]
         red = {k: i for i, k in enumerate(("nalozi", "fakturi", "vlezni", "izvodi", "blagajna", "ddv", "naplata", "izvestai"))}
         site.sort(key=lambda s: (-koristenje.broj(s.kluch), red.get(s.kluch, 99)))
+        # „Преземи од Крсте“ го носи бројот на новото — секогаш е тука, колку и да се користи.
+        site = [s for i, s in enumerate(site) if i < 8 or s.kluch == "krste"]
+        if len(site) > 8:
+            del site[7]
         r = ttk.Frame(self)
         r.pack(fill="x", pady=(0, 14))
-        for i, s in enumerate(site[:8]):
+        self.krste_k = None
+        for i, s in enumerate(site):
             r.grid_columnconfigure(i, weight=1, uniform="k")
             kus = s.label if len(s.label) <= 20 else s.label.split(" и ")[0]      # подолг натпис Tk го сече
             b = ttk.Button(r, text=kus, style="Kratenka.TButton", command=lambda s=s: self.window.otvori_stavka(s))
             self._ikona(b, s.ikona, 40, "top")
+            if s.kluch == "krste":
+                self.krste_k, self._krste_stavka = b, (s.ikona, kus)
             b.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 8, 0), ipady=4)
             widgets.opis(b, s.opis)
+        self.krste_broj(self.window.krste_n)
+
+    def krste_broj(self, n: int) -> None:
+        """Го вика прозорецот (`MainWindow.krste_stigna`) кога бројот ќе се смени."""
+        if self.krste_k is not None:
+            znak, natpis = self._krste_stavka
+            self._ikona(self.krste_k, znak, 40, "top", n)
+            self.krste_k.configure(text=natpis if self.krste_k.slika or not n else f"{natpis} ({n})")
 
     @staticmethod
-    def _ikona(b: ttk.Button, znak: str, golemina: int, kade: str) -> None:
-        b.slika = ikoni.slika(b, znak, golemina)
+    def _ikona(b: ttk.Button, znak: str, golemina: int, kade: str, broj: int = 0) -> None:
+        b.slika = ikoni.slika(b, znak, golemina, broj)
         if b.slika:
             b.configure(image=b.slika, compound=kade)
 
@@ -86,6 +101,8 @@ class Pocetna(ttk.Frame):
             w.destroy()
         # Празна рамка Tk не ја собира сама.
         self.krste.configure(height=1)
+        if s is not None:
+            self.window.krste_stigna(s)
         if s is None or not (s["connected"] or self.window.is_super):
             return
         C, Fo = theme.C, theme.FONTS
@@ -93,10 +110,10 @@ class Pocetna(ttk.Frame):
         f.pack(fill="x", pady=(0, 12))
         tk.Frame(f, width=5, bg=C["accent"]).pack(side="left", fill="y")
         if not s["connected"]:
-            tk.Label(f, text="Управник КРСТЕ не е поврзан — клиенти и артикли може да се преземаат од таму.", bg=C["surface"], fg=C["muted"]).pack(side="left", padx=14, pady=9)
+            tk.Label(f, text="Управник КРСТЕ не е поврзан — клиенти, артикли и документи се преземаат од таму.", bg=C["surface"], fg=C["muted"]).pack(side="left", padx=14, pady=9)
             ttk.Button(f, text="Поврзи", command=lambda: self.window.otvori_stavka(nav.po_kluch("s_krste"))).pack(side="right", padx=10)
             return
-        ima = [(k, krste.novo(k)) for k in s["kinds"] if k["new"] or k["changed"]]
+        ima = [(k, krste.novo(k)) for k in krste.vidovi(self.window, s) if k["new"] or k["changed"]]
         tk.Label(f, text="Од Крсте", bg=C["surface"], fg=C["muted"], font=Fo["bold"]).pack(side="left", padx=(14, 8), pady=9)
         for k, t in ima:
             widgets.opis(b := ttk.Button(f, text=t, style="Glavno.TButton", command=lambda k=k: krste.otvori(self.window, k["key"])),

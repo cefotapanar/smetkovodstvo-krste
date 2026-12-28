@@ -23,7 +23,7 @@ class Dokument extends Resurs
 {
     public string $model = Document::class;
 
-    public array $actions = ['preview', 'post', 'check', 'ignore', 'restore'];
+    public array $actions = ['preview', 'post', 'check', 'ignore', 'restore', 'return'];
 
     public array $collectionActions = ['preview', 'post'];
 
@@ -245,6 +245,13 @@ class Dokument extends Resurs
         $d->update(['status' => 'new']);
 
         return $d;
+    }
+
+    public function doReturn(Document $d, Request $r): Document
+    {
+        \App\Moduli\Krste::vrati($d, $r->user());
+
+        return $d->fresh();
     }
 
     public function delete(Model $m): void

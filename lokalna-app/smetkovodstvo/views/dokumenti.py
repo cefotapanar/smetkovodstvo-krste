@@ -342,11 +342,11 @@ class Sandace(Dokumenti):
 
     naslov, resurs, dozvola = "Сандаче", "inbox", "inbox"
     so_izmena = so_nov = so_brishenje = so_vnes = False
-    zosto_bez_izmena = "Измената се прави во ЕРП-от и пристига сама."
+    zosto_bez_izmena = "Измената се прави во Крсте: „↩ Врати во Крсте“, па преземи пак."
     statusi = [("open", "За книжење"), ("", "Сите"), ("posted", "Прокнижени"), ("withdrawn", "Повлечени"), ("ignored", "Прескокнати")]
 
     def uvezi(self) -> None:
-        """Документи во обликот од KONEKTOR.md — истата врата што ќе ја користи ЕРП-от."""
+        """Документи во обликот од KONEKTOR.md — истата врата како преземањето."""
         p = filedialog.askopenfilename(parent=self.window, title="Документи (JSON)", filetypes=[("JSON", "*.json"), ("Сите", "*.*")])
         if not p:
             return
@@ -377,7 +377,9 @@ class Sandace(Dokumenti):
     def posebni(self):
         if not self.moze_pisuva:
             return []
-        return [("☑ Проверен", lambda: self.dejstvo("check"), "Прегледан од тебе, чека книжење."),
+        return [("↩ Врати во Крсте", lambda: self.dejstvo("return", prashanje="Документот да се врати во Крсте?\n\nПрокнижениот прво се сторнира. Во Крсте се отклучува и пак се нуди."),
+                 "Го трга од книгите и го отклучува во Крсте."),
+                ("☑ Проверен", lambda: self.dejstvo("check"), "Прегледан од тебе, чека книжење."),
                 ("✕ Прескокни", lambda: self.dejstvo("ignore", prashanje="Документот да не се книжи тука?"), "На пр. веќе внесен рачно."),
-                ("↺ Врати", lambda: self.dejstvo("restore"), "Прескокнатиот пак чека книжење."),
-                ("⬇ Увези…", self.uvezi, "Документи од датотека, во обликот што ќе го праќа ЕРП-от.")]
+                ("↺ Пак за книжење", lambda: self.dejstvo("restore"), "Прескокнатиот пак чека книжење."),
+                ("⬇ Увези…", self.uvezi, "Документи од датотека, во обликот од KONEKTOR.md.")]

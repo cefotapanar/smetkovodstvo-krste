@@ -19,9 +19,9 @@ class KrsteController extends ApiController
         return response()->json(Krste::sostojba(Firm::current()));
     }
 
-    public function refresh(): JsonResponse
+    public function refresh(Request $r): JsonResponse
     {
-        Krste::osvezi(Firm::current());
+        Krste::osvezi(Firm::current(), $r->boolean('documents'));
 
         return response()->json(Krste::sostojba(Firm::current()));
     }
@@ -49,7 +49,7 @@ class KrsteController extends ApiController
         $d = $r->validate(['status' => ['nullable', Rule::in(array_keys(ErpRecord::SOSTOJBI))], 'q' => ['nullable', 'string', 'max:100']]);
         $s = $d['status'] ?? 'new';
         $v = trim((string) ($d['q'] ?? ''));
-        $p = ErpRecord::ofFirm()->where('kind', $kind)->voSostojba($s)->baraj($v)->orderBy('label')->orderBy('id')->paginate($this->poStrana($r));
+        $p = ErpRecord::ofFirm()->where('kind', $kind)->voSostojba($s)->baraj($v)->when(in_array($kind, Krste::vidovi(true), true), fn ($q) => $q->orderByDesc('external_id'), fn ($q) => $q->orderBy('label')->orderBy('id'))->paginate($this->poStrana($r));
 
         return response()->json([
             'data' => Krste::redovi(Firm::current(), $kind, $p->items()),
@@ -60,7 +60,7 @@ class KrsteController extends ApiController
     public function import(Request $r, string $kind): JsonResponse
     {
         $d = $r->validate(['status' => ['required', Rule::in(['new', 'changed', 'rest', 'skipped'])], 'ids' => ['nullable', 'array', 'max:5000'], 'ids.*' => ['integer']]);
-        $o = Krste::uvezi(Firm::current(), $kind, $d['status'], $d['ids'] ?? null);
+        $o = Krste::uvezi(Firm::current(), $kind, $d['status'], $d['ids'] ?? null, $r->user());
 
         return response()->json($o + ['message' => "Преземени: {$o['imported']}".($o['errors'] ? ', со грешка: '.count($o['errors']) : '').'.']);
     }

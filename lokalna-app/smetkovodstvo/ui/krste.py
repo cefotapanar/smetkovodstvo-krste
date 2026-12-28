@@ -10,9 +10,26 @@ from . import nav
 #: По колку минути Почетната сама проверува дали во Крсте има нешто ново.
 SVEZO_MIN = 10
 
+#: На колку прозорецот прашува за нови документи (само документите — брзо е).
+PROVERKA_MS = 120_000
+
 #: вид → (нов, нови, сменет, сменети) со именката
 ZBOROVI = {"customer": ("нов клиент", "нови клиенти", "сменет клиент", "сменети клиенти"),
-           "item": ("нов артикл", "нови артикли", "сменет артикл", "сменети артикли")}
+           "item": ("нов артикл", "нови артикли", "сменет артикл", "сменети артикли"),
+           "sales_invoice": ("нова фактура", "нови фактури", "сменета фактура", "сменети фактури")}
+
+
+def vidovi(window, s: dict) -> list[dict]:
+    """Видовите што смее да ги види корисникот: документите се со дозволата за Сандаче."""
+    return [k for k in s.get("kinds") or [] if k["key"] in ZBOROVI and window.smee("inbox" if k["doc"] else "partners")]
+
+
+def za_prezemanje(window, s: dict | None) -> int:
+    return sum(k["new"] + k["changed"] for k in vidovi(window, s or {}))
+
+
+def smee_uvoz(window, k: dict) -> bool:
+    return window.smee("inbox.write" if k["doc"] else "partners.write")
 
 
 def broj(vid: str, n: int, smeneti: bool = False) -> str:

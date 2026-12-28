@@ -27,7 +27,7 @@ from .. import updater
 from ..api import ApiClient, ApiError, NotLoggedIn
 from ..logging_setup import log
 from ..version import VERSION
-from . import koristenje, nav, theme, widgets
+from . import ikoni, koristenje, krste, nav, theme, widgets
 from .avto_bekap import AvtoBekap
 from .azhuriranje import UpdateDialog
 from .pocetna import Pocetna
@@ -73,6 +73,7 @@ class MainWindow(tk.Tk):
         self.company_name = self.firm.get("name") or "нема фирма"
         #: Шифрарници што се бараат постојано (конта, места на трошок) — еднаш по прозорец.
         self.kesh: dict = {}
+        self.krste_n = 0
         self.title(f"Сметководство КРСТЕ — {self.company_name}")
         # Големината при „Врати надолу“ (двоен клик на насловот); програмата
         # СЕ ОТВОРА максимизирана — документите со многу колони (фактура,
@@ -114,6 +115,10 @@ class MainWindow(tk.Tk):
         self.avto_bekap = AvtoBekap(self) if self.is_super else None
         if self.is_super:
             self.after(800, self._proveri_baza)
+
+        # Колку нови работи чекаат во Управник КРСТЕ — бројот е на копчето во менито.
+        self._krste_prasha = False
+        self.after(krste.PROVERKA_MS, self._krste_chuvar)
 
         # F8 = нов документ во тековниот екран, низ целата програма (F5 веќе е
         # „освежи“ во листите). Екранот одлучува што е „нов“ (`nov_dokument`).
@@ -354,6 +359,54 @@ class MainWindow(tk.Tk):
             w.bind("<Leave>", lambda _e, kl=kluch: self._n_boja(kl, hover=False))
         self._n_kopchinja[kluch] = (delovi, znacka, pruga, i)
 
+    # ── колку чека во Крсте ─────────────────────────────────────────────────
+
+    def krste_stigna(self, s: dict) -> None:
+        """Свежа состојба од `krste` (од Почетната, екранот или чуварот) → бројот на сите места."""
+        n = krste.za_prezemanje(self, s)
+        if n == self.krste_n:
+            return
+        self.krste_n = n
+        if theme.napredna():
+            znacka = self._n_kopchinja.get(self._n_grupa_na("krste"), (None, None))[1]
+            if znacka is not None:
+                t = ikoni.tekst_broj(n)
+                znacka.configure(text=t, width=max(2, len(t)))
+                znacka.pack(side="right") if n else znacka.pack_forget()
+        else:
+            item = nav.po_kluch("krste")
+            for g in self.nav.get_children():
+                for j in self.nav.get_children(g):
+                    if (self.nav.item(j, "values") or [None])[0] == "krste":
+                        self.nav.item(j, text=f"   {item.label}" + (f"  ({n})" if n else ""))
+        ekrani = [t["ekran"] for t in self._n_tabovi.values()] if theme.napredna() else self.content.winfo_children()
+        for e in ekrani:
+            if hasattr(e, "krste_broj"):
+                e.krste_broj(n)
+
+    def _krste_chuvar(self) -> None:
+        """
+        Сам прашува за нови документи. Тивко: падне ли Крсте, бројот останува последниот, а
+        зошто нема свежо се гледа на Почетна и во екранот — порака на секои две минути не.
+        """
+        if not self.winfo_exists():
+            return
+        self.after(krste.PROVERKA_MS, self._krste_chuvar)
+        if self._krste_prasha or not self.client.online or not self.firm or not self.smee("partners"):
+            return
+        self._krste_prasha = True
+
+        def rabota():
+            s = self.client.get("krste")
+            return self.client.post("krste/refresh", {"documents": True}, timeout=60) if s["connected"] and self.smee("partners.write") else s
+
+        def kraj(s=None):
+            self._krste_prasha = False
+            if s:
+                self.krste_stigna(s)
+
+        widgets.run_in_thread(self, work=rabota, done=kraj, fail=lambda _e: kraj())
+
     def _n_grupa_na(self, kluch: str) -> str | None:
         """Групата во која е екранот со дадениот клуч на дозвола."""
         return next((g for g, its in nav.MENU for i in its if i.kluch == kluch), None)
@@ -432,6 +485,10 @@ class MainWindow(tk.Tk):
         else:
             oznaka = tk.Label(gore, text="", bg=N["panel"])
         oznaka.pack(side="right")
+        if item.kluch == "krste" and self.krste_n:
+            b = tk.Label(gore, text=ikoni.tekst_broj(self.krste_n), bg=N["znacka"], fg="#FFFFFF", font=F["bold"], padx=6)
+            b.pack(side="left", padx=8)
+            b.bind("<Button-1>", lambda _e: self._n_izberi(item))
         opis = tk.Label(r, text=item.opis, bg=N["panel"], fg=N["muted"], anchor="w",
                         justify="left", wraplength=SIRINA_PANEL - 50, font=F["small"])
         opis.pack(fill="x", padx=10, pady=(0, 6))

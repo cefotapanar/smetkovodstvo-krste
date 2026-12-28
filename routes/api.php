@@ -125,7 +125,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
                 Route::delete('partners/{id}', [CatalogController::class, 'deletePartner'])->whereNumber('id')->name('partners.destroy');
             });
 
-            // Преземање од „Управник КРСТЕ“ (клиенти, артикли) — App\Moduli\Krste.
+            // Преземање од „Управник КРСТЕ“ (клиенти, артикли, документи) — App\Moduli\Krste.
             Route::prefix('krste')->name('krste.')->controller(KrsteController::class)->group(function () {
                 Route::middleware('super')->group(function () {
                     Route::put('connection', 'connect')->name('connect');
@@ -134,10 +134,15 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
                 Route::middleware('permission:partners')->group(function () {
                     Route::get('/', 'index')->name('index');
                     Route::post('refresh', 'refresh')->name('refresh');
-                    Route::get('{kind}', 'records')->whereIn('kind', array_keys(Krste::VIDOVI))->name('records');
-                    Route::post('{kind}/import', 'import')->whereIn('kind', array_keys(Krste::VIDOVI))->name('import');
-                    Route::post('{kind}/skip', 'skip')->whereIn('kind', array_keys(Krste::VIDOVI))->name('skip');
                 });
+                // Шифрарниците се со дозволата за клиенти, документите со онаа за Сандаче.
+                foreach (array_keys(Krste::VIDOVI) as $vid) {
+                    Route::middleware('permission:'.(in_array($vid, Krste::vidovi(true), true) ? 'inbox' : 'partners'))->prefix($vid)->name("{$vid}.")->group(function () use ($vid) {
+                        Route::get('/', 'records')->name('records')->defaults('kind', $vid);
+                        Route::post('import', 'import')->name('import')->defaults('kind', $vid);
+                        Route::post('skip', 'skip')->name('skip')->defaults('kind', $vid);
+                    });
+                }
             });
 
             Route::middleware('permission:journal')->group(function () {

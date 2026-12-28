@@ -294,6 +294,7 @@ def apply(root: tk.Misc, tema: str = "windows", family: str = "", size: int = 0)
     # „ВКУПНО СО ДДВ“ (ui/zbir.py) и бројките на денот во Каса.
     FONTS["zbir"] = tkfont.Font(family=spec["family"], size=spec["size"] + 4, weight="bold")
     # Каса: големите копчиња (ui/golemo_kopce.py) и прометот на денот.
+    FONTS["podnaslov"] = tkfont.Font(family=spec["family"], size=spec["size"] + 2, weight="bold")
     FONTS["golemo"] = tkfont.Font(family=spec["family"], size=spec["size"] + 1, weight="bold")
     FONTS["promet"] = tkfont.Font(family=spec["family"], size=spec["size"] + 11, weight="bold")
     if napredna():
@@ -307,7 +308,6 @@ def apply(root: tk.Misc, tema: str = "windows", family: str = "", size: int = 0)
         FONTS["ikona"] = tkfont.Font(family=IKONI_FONT or spec["family"],
                                      size=spec["size"] + (3 if IKONI_FONT else 4))
         FONTS["strelka"] = tkfont.Font(family=spec["family"], size=spec["size"] + 3)
-        FONTS["podnaslov"] = tkfont.Font(family=spec["family"], size=spec["size"] + 2, weight="bold")
 
     # Само етикети — копчињата и полињата остануваат системски.
     style.configure("Muted.TLabel", foreground=C["muted"])

@@ -13,7 +13,7 @@ class DnevnikNaDejstva extends Resurs
 
     public string $model = AuditLog::class;
 
-    private const DEJSTVA = ['post' => 'книжење', 'post-day' => 'книжење на ден', 'storno' => 'сторно', 'import' => 'увоз', 'check' => 'проверка', 'ignore' => 'не се книжи', 'restore' => 'вратено',
+    private const DEJSTVA = ['post' => 'книжење', 'post-day' => 'книжење на ден', 'storno' => 'сторно', 'import' => 'увоз', 'check' => 'проверка', 'ignore' => 'не се книжи', 'restore' => 'вратено', 'return' => 'вратено во Крсте',
         'set' => 'конто во шема', 'fetch' => 'преземање', 'sent' => 'пратено во банка', 'unsent' => 'вратено од пратено', 'from-open' => 'налози од обврски', 'from-payroll' => 'налози од плата',
         'from-vat' => 'налог од ДДВ', 'confirm' => 'потврда', 'dispose' => 'отуѓување', 'lock' => 'заклучување', 'unlock' => 'ОТКЛУЧУВАЊЕ'];
 

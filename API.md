@@ -339,16 +339,20 @@
 
 ### 3.15 Преземање од Управник КРСТЕ 🏢
 
+Видови: `customer`, `item` (дозвола `partners`) и документите `sales_invoice` (дозвола `inbox`) — договорот со ЕРП-от е во `KONEKTOR.md`.
+
 Сметководството влече од `GET {ерп}/api/v1/smetkovodstvo/*` со клуч; ништо не влегува без `import`.
 
 | Рута | Дозвола | Што |
 |---|---|---|
-| `GET krste` | `partners` | `{ connected, url, last_sync_at, last_error, kinds: [{ key, label, screen, new, changed, rest, skipped, imported }] }`; истото е и во `GET home` → `krste` |
+| `GET krste` | `partners` | `{ connected, url, last_sync_at, last_error, kinds: [{ key, label, screen, doc, new, changed, rest, skipped, imported }] }`; истото е и во `GET home` → `krste` |
 | `PUT krste/connection` · `DELETE …` | главен администратор | `{ url, token }` — се проверува веднаш (клуч и ист ЕДБ); празен `token` = останува стариот; клучот никогаш не се враќа |
-| `POST krste/refresh` | `partners.write` | ги чита двата списока одново → како `GET krste`; 422 кога Крсте не одговара |
+| `POST krste/refresh` | `partners.write` | `{ documents? }` (`true` = само документите, брзо) → ги чита списоците одново → како `GET krste`; 422 кога Крсте не одговара |
 | `GET krste/{customer\|item}?status=&q=&page=` | `partners` | `[{ id, external_id, data, note, gone }]`; `per_page` (100, до 500) |
 | `POST krste/{вид}/import` | `partners.write` | `{ status, ids? }` → `{ message, imported, errors: [{ label, message }] }`; без `ids` — сите во таа состојба |
 | `POST krste/{вид}/skip` | `partners.write` | `{ ids, skip }` |
+| `GET krste/sales_invoice` · `POST …/import` · `…/skip` | `inbox` · `inbox.write` | ист облик; увезена фактура се заклучува во ЕРП-от и чека во `r/inbox` |
+| `POST r/inbox/{id}/return` | `inbox.write` | назад во ЕРП-от: прокнижениот се сторнира, таму се отклучува; 409 кога ЕРП-от одбие |
 
 `status`: `new` (со документ во Крсте, или создаден по првото преземање), `changed`, `rest` (без ниеден документ),
 `skipped`, `imported`. Артиклите се ресурс `r/items` (дозвола `partners`): `code`*, `name`*, `unit`, `vat_rate`,

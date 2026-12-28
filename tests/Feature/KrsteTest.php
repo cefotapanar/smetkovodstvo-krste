@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Document;
 use App\Models\ErpConnection;
 use App\Models\ErpRecord;
 use App\Models\Item;
@@ -26,6 +27,13 @@ class KrsteTest extends TestCase
 
     private string $edb = '';
 
+    /** @var array<int, array> документите што „Крсте“ ги држи означени (KONEKTOR.md) */
+    private array $dok = [];
+
+    private bool $imaDokumenti = true;
+
+    private bool $smeeVrati = true;
+
     private bool $padnat = false;
 
     protected function setUp(): void
@@ -42,11 +50,49 @@ class KrsteTest extends TestCase
             if (str_ends_with($pat, '/smetkovodstvo')) {
                 return Http::response(['firm' => ['name' => 'Фирма', 'tax_id' => $this->edb], 'version' => '1']);
             }
+            if (str_contains($pat, '/documents/')) {
+                return $this->imaDokumenti ? $this->erpDokumenti($pat, $r) : Http::response(['message' => 'нема'], 404);
+            }
             // По два во страна — за да се помине низ `next`.
             $site = array_values(array_filter(str_ends_with($pat, '/items') ? $this->artikli : $this->klienti, fn ($x) => $x['id'] > (int) $r['after']));
 
             return Http::response(['data' => array_slice($site, 0, 2), 'next' => count($site) > 2 ? $site[1]['id'] : null]);
         });
+    }
+
+    /** ЕРП-от според договорот: означен → заклучен → пак означен. */
+    private function erpDokumenti(string $pat, Request $r)
+    {
+        if (str_ends_with($pat, '/take')) {
+            return Http::response(['data' => array_map(function ($x) {
+                $ok = isset($this->dok[$x['id']]) && $this->dok[$x['id']]['hash'] === $x['hash'];
+                if ($ok) {
+                    $this->dok[$x['id']]['state'] = 'taken';
+                }
+
+                return ['id' => $x['id'], 'ok' => $ok, 'message' => $ok ? null : 'Фактурата е сменета во Крсте.'];
+            }, $r['documents'])]);
+        }
+        if (str_ends_with($pat, '/release')) {
+            return Http::response(['data' => array_map(function ($id) {
+                if ($this->smeeVrati && isset($this->dok[$id])) {
+                    $this->dok[$id]['state'] = 'ready';
+                }
+
+                return ['id' => $id, 'ok' => $this->smeeVrati, 'message' => $this->smeeVrati ? null : 'Пробниот период е завршен.'];
+            }, $r['ids'])]);
+        }
+        $site = array_values(array_filter($this->dok, fn ($x) => $x['id'] > (int) $r['after']));
+
+        return Http::response(['data' => array_slice($site, 0, 2), 'next' => count($site) > 2 ? $site[1]['id'] : null]);
+    }
+
+    private function f(int $id, array $x = []): void
+    {
+        $d = $x + ['id' => $id, 'kind' => 'sales_invoice', 'number' => "ИФ-2027-000$id", 'date' => '2027-01-14', 'tax_date' => '2027-01-14', 'due_date' => '2027-02-13',
+            'partner' => ['id' => 1, 'name' => 'Клиент 1', 'tax_id' => null, 'country' => 'MK', 'is_foreign' => false], 'currency' => 'MKD', 'rate' => 1, 'total' => 1180,
+            'rows' => [['code' => 'goods', 'base' => 1000, 'vat' => 180, 'tax_code' => 'И18']]];
+        $this->dok[$id] = $d + ['hash' => md5(json_encode($d)), 'state' => 'ready'];
     }
 
     private function k(int $id, array $x = []): array
@@ -222,6 +268,89 @@ class KrsteTest extends TestCase
         [$f2, $u2] = $this->ledgerFirm();
         $this->as($u2, $f2)->getJson('/api/v1/krste/customer')->assertOk()->assertJsonCount(0, 'data');
         $this->as($u2, $f2)->postJson('/api/v1/krste/customer/import', ['status' => 'new', 'ids' => [ErpRecord::value('id')]])->assertJsonPath('imported', 0);
+    }
+
+    public function test_faktura_se_prezema_zakluchuva_knizi_i_se_vraka(): void
+    {
+        [$f, $u] = $this->povrzana();
+        $this->klienti = [$this->k(1, ['tax_id' => '4017012518751', 'phone' => '070'])];
+        $this->f(1);
+        $this->f(2, ['total' => 11999, 'rows' => [['code' => 'goods', 'base' => 10169, 'vat' => 1830.42, 'tax_code' => 'И18'], ['code' => 'rounding', 'base' => -0.42, 'vat' => 0]]]);
+        $this->f(3, ['total' => -1180, 'rows' => [['code' => 'service', 'base' => -1000, 'vat' => -180, 'tax_code' => 'И18']]]);
+        $b = $this->broevi($this->as($u, $f)->postJson('/api/v1/krste/refresh')->assertOk()->json());
+        $this->assertSame(3, $b['sales_invoice']['new']);
+        $this->assertSame(['ready', 0], [$this->dok[1]['state'], Document::count()], 'проверката не заклучува');
+        $this->assertSame([3, 2, 1], array_column($this->as($u, $f)->getJson('/api/v1/krste/sales_invoice')->assertOk()->json('data'), 'external_id'));
+
+        $this->as($u, $f)->postJson('/api/v1/krste/sales_invoice/import', ['status' => 'new'])->assertOk()->assertJsonPath('imported', 3)->assertJsonPath('errors', []);
+        $this->assertSame(['taken', 'taken', 'taken'], array_column($this->dok, 'state'));
+        $this->as($u, $f)->postJson('/api/v1/krste/refresh', ['documents' => true])->assertOk()->assertJsonPath('kinds.2.changed', 0)->assertJsonPath('kinds.2.imported', 3);
+        $this->assertSame('070', Partner::sole()->phone, 'клиентот влезе цел, не само од фактурата');
+        $this->assertSame(11999.0, (float) Document::where('external_id', '2')->value('total'));
+
+        $ids = Document::orderBy('id')->pluck('id')->all();
+        $this->as($u, $f)->postJson('/api/v1/r/invoices-out/-/post', ['ids' => $ids])->assertOk()->assertJsonPath('posted', 3);
+        $saldo = fn () => (float) DB::table('journal_lines')->join('journal_entries as e', 'e.id', '=', 'journal_entry_id')->where('e.status', 'posted')->whereNotNull('partner_id')->sum(DB::raw('debit - credit'));
+        $this->assertSame(11999.0, $saldo());
+
+        // Крсте одбива → ништо не се менува; па успешно враќање, и пак преземање.
+        $this->smeeVrati = false;
+        $this->as($u, $f)->postJson("/api/v1/r/inbox/{$ids[1]}/return")->assertStatus(409);
+        $this->assertSame(['posted', 11999.0], [Document::find($ids[1])->status, $saldo()]);
+        $this->smeeVrati = true;
+        $this->as($u, $f)->postJson("/api/v1/r/inbox/{$ids[1]}/return")->assertOk()->assertJsonPath('data.status', 'withdrawn');
+        $this->assertSame(['ready', 0.0], [$this->dok[2]['state'], $saldo()]);
+        $this->as($u, $f)->postJson("/api/v1/r/inbox/{$ids[1]}/return")->assertStatus(409);
+        $this->f(2, ['total' => 118, 'rows' => [['code' => 'goods', 'base' => 100, 'vat' => 18, 'tax_code' => 'И18']]]);
+        $this->as($u, $f)->postJson('/api/v1/krste/refresh', ['documents' => true])->assertJsonPath('kinds.2.new', 1);
+        $this->as($u, $f)->postJson('/api/v1/krste/sales_invoice/import', ['status' => 'new'])->assertJsonPath('imported', 1);
+        $this->assertSame([3, 'new', 118.0], [Document::count(), Document::find($ids[1])->status, (float) Document::find($ids[1])->total]);
+    }
+
+    public function test_faktura_smeneta_otkliknata_ili_neispravna_ne_vleguva(): void
+    {
+        [$f, $u] = $this->povrzana();
+        $this->f(1);
+        $this->f(2, ['total' => 1000, 'rows' => [['code' => 'goods', 'base' => 1000, 'vat' => 0, 'tax_code' => null]]]);
+        $this->f(3, ['total' => 1200]);
+        $this->f(4);
+        $this->f(5);
+        Krste::osvezi($f, true);
+        $this->dok[1]['hash'] = 'druga';
+        unset($this->dok[4]);
+        $o = $this->as($u, $f)->postJson('/api/v1/krste/sales_invoice/import', ['status' => 'new'])->assertOk()->json();
+        $this->assertSame([1, 4], [$o['imported'], count($o['errors'])]);
+        $this->assertSame(['ready', 'ready', 'ready', 'taken'], [$this->dok[1]['state'], $this->dok[2]['state'], $this->dok[3]['state'], $this->dok[5]['state']]);
+        $this->assertSame(['5'], Document::pluck('external_id')->all());
+        Krste::osvezi($f, true);
+        $this->assertSame(3, ErpRecord::voSostojba('new')->count(), 'откликнатата веќе не се нуди');
+        $this->assertNull(ErpConnection::value('last_sync_at'), 'брзата проверка не ги чита клиентите');
+
+        // Падне ли кај нас, ЕРП-от не смее да остане заклучен.
+        Document::where('external_id', '5')->update(['status' => 'posted']);
+        ErpRecord::where('external_id', 5)->update(['local_id' => null]);
+        $this->f(5, ['total' => 118, 'rows' => [['code' => 'goods', 'base' => 100, 'vat' => 18, 'tax_code' => 'И18']]]);
+        Krste::osvezi($f, true);
+        $o = $this->as($u, $f)->postJson('/api/v1/krste/sales_invoice/import', ['status' => 'new', 'ids' => [ErpRecord::where('external_id', 5)->value('id')]])->json();
+        $this->assertStringContainsString('прокнижен', $o['errors'][0]['message']);
+        $this->assertSame('ready', $this->dok[5]['state']);
+    }
+
+    public function test_izbrishana_baza_pak_gi_nudi_a_star_erp_ne_pagja(): void
+    {
+        [$f, $u] = $this->povrzana();
+        $this->f(1);
+        $this->dok[1]['state'] = 'taken';       // заклучена од претходната база
+        Krste::osvezi($f, true);
+        $this->as($u, $f)->postJson('/api/v1/krste/sales_invoice/import', ['status' => 'new'])->assertJsonPath('imported', 1);
+        $this->imaDokumenti = false;
+        $this->as($u, $f)->postJson('/api/v1/krste/refresh')->assertOk()->assertJsonPath('last_error', null);
+
+        $g = $this->makeUser();
+        $this->grant($g, $f, ['partners', 'partners.write']);
+        $this->as($g, $f)->getJson('/api/v1/krste/sales_invoice')->assertStatus(403);
+        $this->as($g, $f)->postJson('/api/v1/krste/sales_invoice/import', ['status' => 'new'])->assertStatus(403);
+        $this->as($g, $f)->getJson('/api/v1/krste/customer')->assertOk();
     }
 
     public function test_artiklite_kako_shifrarnik(): void

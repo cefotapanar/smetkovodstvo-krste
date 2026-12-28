@@ -15,8 +15,7 @@ use Illuminate\Validation\ValidationException;
 /**
  * Прием на документ од ЕРП-от во каноничен облик — договорот е во KONEKTOR.md.
  *
- * ⚠ Само ПОДГОТОВКА: ЕРП-от сè уште не праќа ништо. Истата врата ја користи
- * „⬇ Увези…“ во Сандачето, па се проба без поврзување.
+ * Ја користат преземањето (`Krste::uvezi`) и „⬇ Увези…“ во Сандачето — па се проба и без поврзување.
  *
  *   ист документ двапати → ништо; изменет, непрокнижен → нова верзија;
  *   изменет, прокнижен → одбиен (409), ЕРП-от мора прво да побара сторно.
@@ -77,7 +76,7 @@ final class Sandace
         $n = empty($p['id']) ? null : Krste::partner($firm, (int) $p['id']);
         $n ??= $edb !== '' ? Partner::where('firm_id', $firm->id)->where('tax_id', $edb)->first() : null;
         $n ??= Partner::create(['firm_id' => $firm->id, 'name' => $p['name'] ?? 'Без име', 'tax_id' => $edb ?: null, 'address' => $p['address'] ?? null, 'city' => $p['city'] ?? null,
-            'country' => $p['country'] ?? 'MK', 'is_person' => (bool) ($p['is_person'] ?? false), 'is_active' => true]);
+            'country' => $p['country'] ?? (empty($p['is_foreign']) ? 'MK' : 'XX'), 'is_person' => (bool) ($p['is_person'] ?? false), 'is_active' => true]);
         if (! empty($p['id']) && ! $n->erp_customer_id) {
             $n->update(['erp_customer_id' => (int) $p['id']]);
         }
