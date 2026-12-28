@@ -323,6 +323,7 @@ def apply(root: tk.Misc, tema: str = "windows", family: str = "", size: int = 0)
     # Сијалицата „Токен“ во статусната лента — задебелена, да се гледа од место.
     # Копче до поле (НБРМ, ✎ Измени, Пребарај УЈП): висина на полето.
     style.configure("Tesno.TButton", padding=(4, 0))
+    style.configure("Strani.TButton", padding=(6, 5))      # страните под списоците (ui/strani.py)
     # Бришење и сторно: црвен текст, обично копче (0.118.0) — стојат до „Измени“, па мора да се разликуваат.
     style.configure("Opasno.TButton", foreground=C["danger"])
     style.map("Opasno.TButton", foreground=[("disabled", C["k_onev_tekst"])])
@@ -376,6 +377,7 @@ def _temna(style: ttk.Style, root: tk.Misc) -> None:
               lightcolor=[("disabled", _T_ONEV_POZ), ("pressed", _T_KOPCE_PRIT), ("active", _T_KOPCE_AKT)],
               darkcolor=[("disabled", _T_ONEV_POZ), ("pressed", _T_KOPCE_PRIT), ("active", _T_KOPCE_AKT)])
     style.configure("Tesno.TButton", padding=(4, 0))
+    style.configure("Strani.TButton", padding=(6, 5))      # страните под списоците (ui/strani.py)
     style.configure("Opasno.TButton", foreground=C["danger"])
     style.map("Opasno.TButton", foreground=[("disabled", _T_ONEVOZMOZENO)])
     # Главното дејство во дијалог. Во светлата стилот не е подесен — ttk го

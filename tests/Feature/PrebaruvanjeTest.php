@@ -51,6 +51,19 @@ class PrebaruvanjeTest extends TestCase
         $this->assertSame([], $this->najdeni($u2, $f2, 'partners', 'alkaloid'));
     }
 
+    public function test_po_100_na_strana_i_kolku_shto_se_bara(): void
+    {
+        [$f, $u] = $this->ledgerFirm();
+        for ($i = 0; $i < 103; $i++) {
+            Partner::create(['firm_id' => $f->id, 'name' => sprintf('Клиент %03d', $i), 'country' => 'MK']);
+        }
+        $r = $this->as($u, $f)->getJson('/api/v1/partners')->assertOk()->assertJsonCount(100, 'data');
+        $this->assertSame(2, $r->json('meta.last_page'));
+        $this->as($u, $f)->getJson('/api/v1/partners?page=2&per_page=100')->assertJsonCount(3, 'data');
+        $this->as($u, $f)->getJson('/api/v1/partners?per_page=10')->assertJsonCount(10, 'data');
+        $this->as($u, $f)->getJson('/api/v1/partners?per_page=-5')->assertJsonCount(1, 'data');
+    }
+
     public function test_konto_vraboten_i_opis_so_latinica(): void
     {
         [$f, $u] = $this->ledgerFirm();

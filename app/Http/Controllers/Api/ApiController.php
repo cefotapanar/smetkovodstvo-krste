@@ -56,6 +56,12 @@ abstract class ApiController extends Controller
     }
 
     /** @return array<string, string> */
+    /** Редови по страна — исто за сите списоци; апликацијата праќа `per_page`. */
+    protected function poStrana(\Illuminate\Http\Request $r): int
+    {
+        return min(500, max(1, (int) $r->query('per_page', 100)));
+    }
+
     protected function serverInfo(): array
     {
         return [

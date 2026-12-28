@@ -10,7 +10,8 @@ import datetime
 import tkinter as tk
 from tkinter import ttk
 
-from ..ui import krste, nav, theme, widgets
+from ..ui import ikoni, krste, nav, theme, widgets
+from ..ui.strani import PO_STRANA, dolna_lenta
 from .artikli import VIDOVI, stapka
 from .base import Screen
 
@@ -57,18 +58,15 @@ class Screen(Screen):  # noqa: F811
                 k.pack(side="left", padx=(0, 6))
         widgets.opis(self.izbrani_k, "Само означените редови. Ctrl или Shift + клик за повеќе.")
         widgets.opis(self.preskokni_k, lambda: "Повторно да се нуди за увоз." if self.sostojba() == "skipped" else "Не ми треба — да не се нуди повеќе. Може да се врати од „Прескокнати“.")
-        self.napred = ttk.Button(self.red, text="▶", width=3, command=lambda: self._na_strana(1))
-        self.napred.pack(side="right")
-        self.str_l = ttk.Label(self.red, text="", style="Small.TLabel")
-        self.str_l.pack(side="right", padx=6)
-        self.nazad = ttk.Button(self.red, text="◀", width=3, command=lambda: self._na_strana(-1))
-        self.nazad.pack(side="right", padx=(10, 0))
         self.baraj = widgets.SearchBox(self.red, on_change=lambda _t: self._odnovo(), placeholder="Барај", width=22)
         self.baraj.pack(side="right", padx=(10, 0))
         self.sost = ttk.Combobox(self.red, state="readonly", width=22)
         self.sost.pack(side="right")
         self.sost.bind("<<ComboboxSelected>>", lambda _e: self._odnovo())
         ttk.Label(self.red, text="Прикажи").pack(side="right", padx=(10, 4))
+        dole, self.rezime, self.strani, pomos = dolna_lenta(self, self._na_strana)
+        dole.pack(side="bottom", fill="x", pady=(8, 0))
+        pomos.configure(text="Ctrl или Shift + клик за повеќе редови.")
         self.t_ramka = ttk.Frame(self)
         self.t_ramka.pack(fill="both", expand=True)
         self.tabela = None
@@ -102,8 +100,8 @@ class Screen(Screen):  # noqa: F811
         self._kopcinja()
         self._redovi()
 
-    def _na_strana(self, n: int) -> None:
-        self.strana += n
+    def _na_strana(self, strana: int) -> None:
+        self.strana = strana
         self._redovi()
 
     def _tabela(self) -> None:
@@ -170,7 +168,7 @@ class Screen(Screen):  # noqa: F811
         self._nacrtaj()
 
     def _redovi(self) -> None:
-        p = {"status": self.sostojba(), "page": str(self.strana)}
+        p = {"status": self.sostojba(), "page": str(self.strana), "per_page": str(PO_STRANA)}
         if self.baraj.get():
             p["q"] = self.baraj.get()
         vid = self.vid
@@ -194,9 +192,8 @@ class Screen(Screen):  # noqa: F811
         izbrani = self.tabela.selected_ids()
         self.tabela.set_rows(red, zadrzi=True)
         self.tabela.select_ids(izbrani)     # тивкото освежување не смее да го изгуби изборот
-        self.str_l.configure(text=f"{(m['page'] - 1) * m['per_page'] + 1 if red else 0}–{(m['page'] - 1) * m['per_page'] + len(red)} од {m['total']}")
-        self.nazad.configure(state="normal" if m["page"] > 1 else "disabled")
-        self.napred.configure(state="normal" if m["page"] < m["last_page"] else "disabled")
+        self.rezime.configure(text=f"Прикажани {len(red)} од {m['total']}")
+        self.strani.postavi(m["page"], m["last_page"])
         self._kopcinja()
 
     # ── приказ ──────────────────────────────────────────────────────────────
@@ -210,7 +207,13 @@ class Screen(Screen):  # noqa: F811
             f = tk.Frame(self.karti, bg=C["surface"], highlightthickness=2, highlightbackground=C["accent"] if izbran else C["border"], cursor="hand2")
             f.pack(side="left", padx=(0, 10))
             opis = (f"{k['new']} нови" if k["new"] else "нема нови") + (f"  ·  {k['changed']} сменети" if k["changed"] else "")
-            for t, boja, font, pady in ((f"{nav.po_kluch(k['screen']).ikona}  {k['label']}", C["fg"], Fo["podnaslov"], (9, 0)),
+            znak = tk.Label(f, bg=C["surface"])
+            znak.slika = ikoni.slika(f, nav.po_kluch(k["screen"]).ikona, 34)
+            if znak.slika:
+                znak.configure(image=znak.slika)
+                znak.pack(side="left", padx=(14, 0))
+                znak.bind("<Button-1>", lambda _e, v=k["key"]: self.izberi_vid(v))
+            for t, boja, font, pady in ((k["label"], C["fg"], Fo["podnaslov"], (9, 0)),
                                         (opis, C["accent"] if k["new"] or k["changed"] else C["muted"], Fo["bold"], (2, 9))):
                 l = tk.Label(f, text=t, bg=C["surface"], fg=boja, font=font, anchor="w", width=22)
                 l.pack(fill="x", padx=14, pady=pady)

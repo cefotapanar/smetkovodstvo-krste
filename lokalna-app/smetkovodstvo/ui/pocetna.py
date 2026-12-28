@@ -11,7 +11,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from .. import format as fmt
-from . import koristenje, krste, nav, theme, widgets
+from . import ikoni, koristenje, krste, nav, theme, widgets
 
 
 class Pocetna(ttk.Frame):
@@ -51,9 +51,17 @@ class Pocetna(ttk.Frame):
         r.pack(fill="x", pady=(0, 14))
         for i, s in enumerate(site[:8]):
             r.grid_columnconfigure(i, weight=1, uniform="k")
-            b = ttk.Button(r, text=f"{s.ikona}\n{s.label}", style="Kratenka.TButton", command=lambda s=s: self.window.otvori_stavka(s))
+            kus = s.label if len(s.label) <= 20 else s.label.split(" и ")[0]      # подолг натпис Tk го сече
+            b = ttk.Button(r, text=kus, style="Kratenka.TButton", command=lambda s=s: self.window.otvori_stavka(s))
+            self._ikona(b, s.ikona, 40, "top")
             b.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 8, 0), ipady=4)
             widgets.opis(b, s.opis)
+
+    @staticmethod
+    def _ikona(b: ttk.Button, znak: str, golemina: int, kade: str) -> None:
+        b.slika = ikoni.slika(b, znak, golemina)
+        if b.slika:
+            b.configure(image=b.slika, compound=kade)
 
     # ── податоци ────────────────────────────────────────────────────────────
 
@@ -91,8 +99,9 @@ class Pocetna(ttk.Frame):
         ima = [(k, krste.novo(k)) for k in s["kinds"] if k["new"] or k["changed"]]
         tk.Label(f, text="Од Крсте", bg=C["surface"], fg=C["muted"], font=Fo["bold"]).pack(side="left", padx=(14, 8), pady=9)
         for k, t in ima:
-            widgets.opis(b := ttk.Button(f, text=f"{nav.po_kluch(k['screen']).ikona}  {t}", style="Glavno.TButton", command=lambda k=k: krste.otvori(self.window, k["key"])),
+            widgets.opis(b := ttk.Button(f, text=t, style="Glavno.TButton", command=lambda k=k: krste.otvori(self.window, k["key"])),
                          "Отвори ги и преземи со еден клик.")
+            self._ikona(b, nav.po_kluch(k["screen"]).ikona, 24, "left")
             b.pack(side="left", padx=4, pady=7)
         tekst = "" if ima else "✓ Нема ново."
         if s.get("last_error"):

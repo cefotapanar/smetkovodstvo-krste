@@ -40,7 +40,7 @@ class JournalController extends ApiController
             ->when($q !== '', fn ($b) => $b->where(fn ($w) => Transliterator::bara($w, $q, ['description'])
                 ->orWhereHas('lines', fn ($l) => $l->where(fn ($x) => Transliterator::bara($x, $q, ['doc_number'])))))
             ->orderByDesc('date')->orderByDesc('id')
-            ->paginate(50);
+            ->paginate($this->poStrana($request));
 
         return response()->json([
             'data' => collect($page->items())->map(fn (JournalEntry $e) => $this->head($e, Money::cents($e->sum_debit), Money::cents($e->sum_credit)))->all(),

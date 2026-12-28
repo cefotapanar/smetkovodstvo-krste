@@ -20,7 +20,7 @@ class ResursController extends ApiController
         $res = $this->resurs($request);
         $q = $res->filter($res->query($request), $request);
         $meta = $res->meta(clone $q, $request);
-        $per = min(500, max(1, (int) $request->query('per_page', 100)));
+        $per = $this->poStrana($request);
         $page = $q->paginate($per);
 
         return response()->json([

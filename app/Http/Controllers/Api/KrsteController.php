@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\ErpConnection;
 use App\Models\ErpRecord;
@@ -13,7 +12,7 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 /** Преземање од „Управник КРСТЕ“ — логиката е во `App\Moduli\Krste`. */
-class KrsteController extends Controller
+class KrsteController extends ApiController
 {
     public function index(): JsonResponse
     {
@@ -50,7 +49,7 @@ class KrsteController extends Controller
         $d = $r->validate(['status' => ['nullable', Rule::in(array_keys(ErpRecord::SOSTOJBI))], 'q' => ['nullable', 'string', 'max:100']]);
         $s = $d['status'] ?? 'new';
         $v = trim((string) ($d['q'] ?? ''));
-        $p = ErpRecord::ofFirm()->where('kind', $kind)->voSostojba($s)->baraj($v)->orderBy('label')->orderBy('id')->paginate(300);
+        $p = ErpRecord::ofFirm()->where('kind', $kind)->voSostojba($s)->baraj($v)->orderBy('label')->orderBy('id')->paginate($this->poStrana($r));
 
         return response()->json([
             'data' => Krste::redovi(Firm::current(), $kind, $p->items()),

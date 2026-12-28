@@ -162,7 +162,7 @@
 
 | Рута | Дозвола | Што |
 |---|---|---|
-| `GET partners?q=&page=` | `partners` | `q` — назив (кирилица или латиница), ЕДБ или телефон; 50 по страница, `meta: {page, per_page, total, last_page}` |
+| `GET partners?q=&page=` | `partners` | `q` — назив (кирилица или латиница), ЕДБ или телефон; `per_page` (100, до 500), `meta: {page, per_page, total, last_page}` |
 | `POST partners` · `PUT partners/{id}` | `partners.write` | `name`*, `tax_id` (13 цифри, единствен во фирмата), `address`, `city`, `country` (2 букви; `XX` = странски, земјата не е внесена), `full_name`, `is_active` |
 | `DELETE partners/{id}` | `partners.write` | само без книжење |
 
@@ -201,7 +201,7 @@
 
 | Рута | Што |
 |---|---|
-| `GET journal?status=&type=&from=&to=&q=&page=` | список без ставки (50 по страница) |
+| `GET journal?status=&type=&from=&to=&q=&page=` | список без ставки; `per_page` (100, до 500) |
 | `GET journal/{id}` | налог со ставки |
 | `POST journal` | нов нацрт: `journal_type_id`*, `date`*, `description`, `lines`: `[{ account_id*, partner_id, cost_center_id, doc_number, doc_date, due_date, debit, credit, description }]`. Со `"post": true` — зачувај и прокнижи атомски. |
 | `PUT journal/{id}` | измена на нацрт (ставките се заменуваат цели); прокнижен → 409 |
@@ -346,7 +346,7 @@
 | `GET krste` | `partners` | `{ connected, url, last_sync_at, last_error, kinds: [{ key, label, screen, new, changed, rest, skipped, imported }] }`; истото е и во `GET home` → `krste` |
 | `PUT krste/connection` · `DELETE …` | главен администратор | `{ url, token }` — се проверува веднаш (клуч и ист ЕДБ); празен `token` = останува стариот; клучот никогаш не се враќа |
 | `POST krste/refresh` | `partners.write` | ги чита двата списока одново → како `GET krste`; 422 кога Крсте не одговара |
-| `GET krste/{customer\|item}?status=&q=&page=` | `partners` | `[{ id, external_id, data, note, gone }]`, 300 по страница |
+| `GET krste/{customer\|item}?status=&q=&page=` | `partners` | `[{ id, external_id, data, note, gone }]`; `per_page` (100, до 500) |
 | `POST krste/{вид}/import` | `partners.write` | `{ status, ids? }` → `{ message, imported, errors: [{ label, message }] }`; без `ids` — сите во таа состојба |
 | `POST krste/{вид}/skip` | `partners.write` | `{ ids, skip }` |
 

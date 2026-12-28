@@ -18,11 +18,10 @@ from tkinter import ttk
 
 from ..api import ApiError
 from ..ui import widgets
+from ..ui.strani import PO_STRANA, dolna_lenta
 from .base import Screen
 from .forma import RecordDialog
 
-#: Апликацијата бара најголемата дозволена страна од серверот.
-PO_STRANA = 300
 
 
 class ListScreen(Screen):
@@ -94,15 +93,6 @@ class ListScreen(Screen):
         if not red.winfo_children():
             red.destroy()   # само преглед, без копчиња — без празен ред
 
-        # Премин по страни. Копчињата се гасат кога нема каде да се оди —
-        # посигурно е од порака „нема повеќе" откако веќе си кликнал.
-        self.napred = ttk.Button(gore, text="▶", width=3, command=lambda: self._strana_kon(1))
-        self.napred.pack(side="right", padx=(4, 12))
-        self.strana_text = ttk.Label(gore, text="", style="Small.TLabel")
-        self.strana_text.pack(side="right", padx=6)
-        self.nazad = ttk.Button(gore, text="◀", width=3, command=lambda: self._strana_kon(-1))
-        self.nazad.pack(side="right")
-
         widgets.zbij(gore)
         if red.winfo_exists():
             widgets.zbij(red)
@@ -126,20 +116,18 @@ class ListScreen(Screen):
             self.tabela.pack(fill="both", expand=True)
 
         # Кај поделениот преглед резимето оди под ЛИСТАТА, не под содржината.
-        dole = ttk.Frame(podelba.gore if self.so_sodrzina else self)
+        dole, self.rezime, self.strani, pomos_l = dolna_lenta(podelba.gore if self.so_sodrzina else self, self._na_strana)
         if self.so_sodrzina:
             # Пред табелата во редоследот — при стеснување Tk прво го сече последниот.
             dole.pack(fill="x", pady=(6, 4), side="bottom", before=self.tabela)
         else:
             # Пред табелата и оддолу: на низок екран Tk го сече последно спакуваното — резимето.
             dole.pack(fill="x", pady=(8, 0), side="bottom", before=self.tabela)
-        self.rezime = ttk.Label(dole, text="", style="Head.TLabel")
-        self.rezime.pack(side="left")
         pomos = (("Двоен клик отвора измена. " if self.so_izmena else "")
                  + "Ins нов, Del бришење. F5 освежува."
                  if self.moze_pisuva
                  else "Кликни на заглавие за подредување во страната. F5 освежува.")
-        ttk.Label(dole, style="Small.TLabel", text=pomos).pack(side="right")
+        pomos_l.configure(text=pomos)
 
         if self.moze_pisuva:
             self.vrzi_taster("<Insert>", self._ins)
@@ -347,8 +335,8 @@ class ListScreen(Screen):
         self._strana = 1
         self.load()
 
-    def _strana_kon(self, chekor: int) -> None:
-        self._strana = max(1, self._strana + chekor)
+    def _na_strana(self, strana: int) -> None:
+        self._strana = strana
         self.load()
 
     def pri_vrakjanje(self) -> None:
@@ -396,23 +384,12 @@ class ListScreen(Screen):
         self.tabela.set_rows([self.red(z) for z in res.get("data", [])],
                              zadrzi=getattr(self, "_ist_spisok", False))
 
-        strana = int(meta.get("page", 1))
-        posledna = max(1, int(meta.get("last_page", 1)))
+        strana, posledna = int(meta.get("page", 1)), max(1, int(meta.get("last_page", 1)))
+        if strana > posledna:       # избришан е последниот ред на последната страна
+            self._na_strana(posledna)
+            return
         self._strana = strana
-        self.strana_text.configure(text=f"{strana} / {posledna}")
-        self.nazad.configure(state="normal" if strana > 1 else "disabled")
-        self.napred.configure(state="normal" if strana < posledna else "disabled")
-        # Една страна — стрелките и „страна 1 од 1“ се само шум.
-        if posledna <= 1:
-            for w in (self.nazad, self.strana_text, self.napred):
-                w.pack_forget()
-        else:
-            # Одлево: ◀ страна ▶, па Освежи (или Нов/Измени/Избриши). ⚠ Кај
-            # side="right" ПОДОЦНА спакуваното оди ПОЛЕВО — затоа секое `after`
-            # претходното. Со `before` редот излегуваше обратен: ▶ страна ◀.
-            self.napred.pack(side="right", after=self.osvezi, padx=(4, 12))
-            self.strana_text.pack(side="right", after=self.napred, padx=6)
-            self.nazad.pack(side="right", after=self.strana_text)
+        self.strani.postavi(strana, posledna)
 
         # Периодот во резимето („2026-01-01 — 2026-12-31“) како на веб: дд.мм.гггг.
         self.rezime.configure(text=widgets.datumi_vo_tekst(self.opis_rezime(meta)))

@@ -92,7 +92,7 @@ class CatalogController extends ApiController
         $page = Partner::ofFirm()
             ->baraj($q)
             ->orderBy('name')
-            ->paginate(50);
+            ->paginate($this->poStrana($request));
 
         return response()->json([
             'data' => collect($page->items())->map(fn (Partner $p) => $this->partner($p))->all(),
