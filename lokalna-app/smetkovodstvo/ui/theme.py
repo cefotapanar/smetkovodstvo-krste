@@ -32,16 +32,17 @@ from tkinter import ttk
 
 from ..paths import ICON_FILE
 
-# Светлата палета — ИСТА како пред темната (секој клуч и вредност).
+# ⚠ Виолетова НАМЕРНО (1.0.1): Управник КРСТЕ е син/зелен и двете програми стојат отворени
+# една до друга — по бојата и знакот мора веднаш да се гледа во која си.
 SVETLA = {
     "fg": "#000000",
     "muted": "#606060",
-    "accent": "#00468C",     # темносино, како „Type:“ во WSTG600
+    "accent": "#5B2A9D",     # темновиолетово
     "danger": "#B00020",
     "ok": "#0A6B0A",
     "warn": "#8A5A00",
-    "row_alt": "#F5F7FA",    # блага пруга во табелите
-    "row_sel": "#D2E2F8",
+    "row_alt": "#F8F6FC",    # блага пруга во табелите
+    "row_sel": "#E2D8F7",
     "mark": "#FFDC96",       # жолто — променето / внимание
     "light": "#FFF2B0",
     "required": "#FFE9E9",   # најбледо црвено — задолжително празно поле
@@ -61,26 +62,26 @@ SVETLA = {
     "border_strong": "#A0A6AE",
     "sel_fg": "#000000",      # текст на означен ред
     "tooltip_bg": "#FFFBE6",
-    "chart1": "#2F6FB5",      # фактурирано / жиро
+    "chart1": "#6D45B8",      # фактурирано / жиро
     "chart2": "#3E9B5B",      # каса / пазар
-    "chart_grid": "#EEF1F5",
-    "chart_band": "#EEF3FA",
-    "chat_ja": "#EEF3FA",
+    "chart_grid": "#F0EDF6",
+    "chart_band": "#F3EEFB",
+    "chat_ja": "#F3EEFB",
     "preview_bg": "#8a8f98",  # сиво околу хартијата во прегледот за печатење
     # Посебни клучеви само за да може темната да ги смири; во светлата се
     # ИСТИТЕ бои како порано (row_sel, ok, muted).
-    "podelba": "#D2E2F8",     # граница меѓу листата и содржината (ui/sodrzina.py)
+    "podelba": "#E2D8F7",     # граница меѓу листата и содржината (ui/sodrzina.py)
     "row_ok_fg": "#0A6B0A",   # ред „готово“ (фискализирана сметка, активна кампања)
     "row_muted": "#606060",   # неактивен ред (откажана нарачка, затворен артикл)
     "chart_ok": "#0A6B0A",    # лентата „до каде сме“ на Почетната, пред темпото
     # Големите копчиња во Каса (ui/golemo_kopce.py): фискално, документ, споредно, крај на ден.
     "k_fiskal": "#A3292A", "k_fiskal_akt": "#8C2021",
-    "k_glavno": "#00468C", "k_glavno_akt": "#00376E",
+    "k_glavno": "#5B2A9D", "k_glavno_akt": "#481F80",
     "k_sporedno": "#5C6B7A", "k_sporedno_akt": "#4A5865",
     "k_kraj": "#23282F", "k_kraj_akt": "#3B4450",
     "k_got": "#0A6B0A", "k_got_akt": "#085508",      # „Во готово“ (избор на плаќање)
     "k_tekst": "#FFFFFF", "k_onev": "#DDE1E6", "k_onev_tekst": "#8A929C",
-    "light_hover": "#EEF3F9",
+    "light_hover": "#F3EEFC",
 }
 
 # Темната палета — смирени сиви-сини тонови (не чисто црно: на цел ден работа
@@ -89,12 +90,12 @@ SVETLA = {
 TEMNA = {
     "fg": "#E4E8EE",
     "muted": "#9AA4B2",
-    "accent": "#7EB6FF",
+    "accent": "#BFA3FF",
     "danger": "#FF7B72",
     "ok": "#5CCB8A",
     "warn": "#E3B341",
     "row_alt": "#2C323A",     # пругата мора да се гледа и преку ред широк 1000 точки
-    "row_sel": "#2E5A8C",
+    "row_sel": "#573C94",
     "mark": "#6B5A22",
     "light": "#3B3524",       # збир/означено: килибар, не маслинесто-кафеаво
     "required": "#42292D",    # меѓу „плоча во бордо“ и „не се гледа“ (поле со фокус го губи работ)
@@ -112,18 +113,18 @@ TEMNA = {
     "tooltip_bg": "#34393F",
     # Сината потемна од зелената — во сложен столб двете се допираат, а со
     # иста светлина (1,25:1) се слеваа во една боја.
-    "chart1": "#3F7FD0",
+    "chart1": "#8A63DB",
     "chart2": "#45B070",
     "chart_grid": "#323842",
-    "chart_band": "#2A3341",
-    "chat_ja": "#2A3341",
+    "chart_band": "#2F2A41",
+    "chat_ja": "#2F2A41",
     "preview_bg": "#14171C",
     "podelba": "#3A414B",
     "row_ok_fg": "#8CCFA6",   # цел ред во #5CCB8A изгледаше како терминал
     "row_muted": "#949EAC",   # посиво од текстот, а уште читливо (≥ 4,7:1 и на пругата) — затворени артикли, „прескокни“
     "chart_ok": "#3E9E68",    # #5CCB8A беше најсветлото нешто на екранот
     "k_fiskal": "#A83A3B", "k_fiskal_akt": "#BD4849",
-    "k_glavno": "#2E5A8C", "k_glavno_akt": "#376AA3",
+    "k_glavno": "#5F41A3", "k_glavno_akt": "#7150BC",
     "k_sporedno": "#46505D", "k_sporedno_akt": "#535E6C",
     "k_kraj": "#6E5218", "k_kraj_akt": "#856422",      # килибарна: темно сивата се стопува со другите
     "k_got": "#2C7A4B", "k_got_akt": "#35925A",
@@ -142,9 +143,9 @@ _T_CRTA = "#4D5664"      # линијата меѓу групите копчињ
 _T_RAB_POLE = TEMNA["border_strong"]   # 3:1 спрема позадината (со #3A414B полињата се губеа)
 _T_LIZGAC = "#525B67"
 _T_LIZGAC_AKT = "#5D6673"
-_T_GLAVNO = "#2E5A8C"     # главно копче („Зачувај“, „Најави се“)
-_T_GLAVNO_AKT = "#376AA3"
-_T_GLAVNO_PRIT = "#2A5280"
+_T_GLAVNO = "#5F41A3"     # главно копче („Зачувај“, „Најави се“)
+_T_GLAVNO_AKT = "#7150BC"
+_T_GLAVNO_PRIT = "#523790"
 
 # Рамката на TN-TV ЕРП (0.90.0): темна лента лево со копчиња по група, панел со екраните
 # на групата, лента горе со фирмата и тековниот екран — во „Светла“ и во „Темна“.
@@ -152,22 +153,22 @@ _T_GLAVNO_PRIT = "#2A5280"
 # екраните, формите и дијалозите се ИСТИ како во „Стандард“ и не прашуваат за неа. Така
 # ниту еден екран не може да се однесува поинаку само затоа што е избрана друга тема.
 _RAMKA_SVETLA = {
-    "meni": "#23282F",          # лентата лево (бојата на TN-TV)
-    "meni_tekst": "#E7EAEE",
-    "meni_muted": "#9AA3AE",
-    "meni_hover": "#323943",
-    "meni_aktivno": "#3B4450",
-    "akcent": "#0E7C66",        # бојата на серверот на веб (--accent) — линијата горе, ознаката на фирмата
+    "meni": "#2F1F52",          # лентата лево
+    "meni_tekst": "#F0EBFA",
+    "meni_muted": "#B3A6CF",
+    "meni_hover": "#402C6B",
+    "meni_aktivno": "#553A8C",
+    "akcent": "#7446C8",        # линијата горе, ознаката на фирмата
     "lenta": "#FFFFFF",         # лентата горе
     "rab": "#D5DAE1",
     "panel": "#FFFFFF",         # панелот со екраните на групата
-    "panel_hover": "#EEF3FA",
+    "panel_hover": "#F3EEFC",
     "tekst": "#1D2025",
     "muted": "#5F6670",
     "znacka": "#C62828",        # бројот на нови веб нарачки / ПЛТ на копчето
     "znacka_tekst": "#C62828",  # истиот број како ТЕКСТ („3 нови“ во панелот), ✕ на јазиче
-    "ikona": "#C9D1D9",         # знакот на копчето (бел кога копчето свети)
-    "strelka": "#8B949E",       # „›“ — групата отвора панел
+    "ikona": "#D6CCEB",         # знакот на копчето (бел кога копчето свети)
+    "strelka": "#A596C8",       # „›“ — групата отвора панел
     "panel_rab": "#AEB6C0",     # работ на панелот — да не изгледа дека ја „сече“ табелата под него
     "senka1": "#D9DDE2",        # сенка десно од панелот, две пруги
     "senka2": "#ECEEF1",
@@ -179,12 +180,12 @@ _RAMKA_SVETLA = {
 # Истата рамка, затемнета: лентата лево е НАЈТЕМНОТО (како во светлата), лентата горе и
 # активното јазиче се во бојата на површините (`TEMNA["surface"]`), табовите меѓу нив.
 _RAMKA_TEMNA = {
-    "meni": "#14171C",
-    "meni_tekst": "#DDE2E9",
-    "meni_muted": "#8A94A2",
-    "meni_hover": "#232930",
-    "meni_aktivno": "#2E3640",
-    "akcent": "#0F836C",
+    "meni": "#1C1430",
+    "meni_tekst": "#E6E0F2",
+    "meni_muted": "#988BB5",
+    "meni_hover": "#2B2045",
+    "meni_aktivno": "#3D2D63",
+    "akcent": "#7446C8",
     "lenta": "#252A31",
     "rab": "#3A414B",
     "panel": "#252A31",
@@ -193,8 +194,8 @@ _RAMKA_TEMNA = {
     "muted": "#9AA4B2",
     "znacka": "#C93A3A",
     "znacka_tekst": "#FF7B72",
-    "ikona": "#B4BDC9",
-    "strelka": "#7A8491",
+    "ikona": "#C2B7DB",
+    "strelka": "#8E80AE",
     "panel_rab": "#4A525E",
     "senka1": "#101317",
     "senka2": "#16191E",
@@ -337,6 +338,12 @@ def apply(root: tk.Misc, tema: str = "windows", family: str = "", size: int = 0)
 
     if temna():
         _temna(style, root)
+    else:
+        # Избраниот ред: системската сина е истата како во Управник КРСТЕ.
+        style.map("Treeview", background=[("selected", C["chart1"])], foreground=[("selected", "#FFFFFF")])
+        # Насловната лента виолетова (Windows 11; на Windows 10 тивко не успева).
+        root.bind_class("Toplevel", "<Map>", lambda e: boena_naslovna(e.widget), add="+")
+        root.bind("<Map>", lambda e: boena_naslovna(root) if e.widget is root else None, add="+")
     _make_required_style(style)
     return style
 
@@ -373,7 +380,7 @@ def _temna(style: ttk.Style, root: tk.Misc) -> None:
     style.map("Opasno.TButton", foreground=[("disabled", _T_ONEVOZMOZENO)])
     # Главното дејство во дијалог. Во светлата стилот не е подесен — ttk го
     # зема обичниот TButton, па таму копчето изгледа како досега.
-    style.configure("Glavno.TButton", background=_T_GLAVNO, foreground=sel_fg, bordercolor="#3E74B0",
+    style.configure("Glavno.TButton", background=_T_GLAVNO, foreground=sel_fg, bordercolor="#7E5CC9",
                     lightcolor=_T_GLAVNO, darkcolor=_T_GLAVNO)
     style.map("Glavno.TButton",
               background=[("disabled", _T_ONEV_POZ), ("pressed", _T_GLAVNO_PRIT), ("active", _T_GLAVNO_AKT)],
@@ -497,7 +504,7 @@ def _slika_element(style: ttk.Style, root: tk.Misc, ime: str, *sliki, **opcii) -
 
 
 def _kutichka(style: ttk.Style, root: tk.Misc) -> None:
-    """Кутичка за TCheckbutton: рамка, полна сина со ✓ кога е штиклирана."""
+    """Кутичка за TCheckbutton: рамка, полна во бојата на темата со ✓ кога е штиклирана."""
     if "Temna.Checkbutton.indicator" in style.element_names():
         style.layout("TCheckbutton", _KUTICHKA_LAYOUT)
         return
@@ -537,6 +544,22 @@ _KUTICHKA_LAYOUT = [("Checkbutton.padding", {"sticky": "nswe", "children": [
     ("Temna.Checkbutton.indicator", {"side": "left", "sticky": ""}),
     ("Checkbutton.focus", {"side": "left", "sticky": "w", "children": [
         ("Checkbutton.label", {"sticky": "nswe"})]})]})]
+
+
+def boena_naslovna(prozorec: tk.Misc) -> None:
+    """Насловот на прозорецот во бојата на програмата, во светлите теми."""
+    if temna() or getattr(prozorec, "_boena_naslovna", False):
+        return
+    try:
+        import ctypes
+
+        hwnd = int(prozorec.wm_frame(), 16)
+        for atribut, boja in ((35, _RAMKA_SVETLA["meni"]), (36, "#FFFFFF")):
+            v = ctypes.c_int(_colorref(boja))
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, atribut, ctypes.byref(v), ctypes.sizeof(v))
+        prozorec._boena_naslovna = True
+    except Exception:  # noqa: BLE001 — само украс
+        pass
 
 
 def temna_naslovna(prozorec: tk.Misc) -> None:

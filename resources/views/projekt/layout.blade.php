@@ -3,14 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.ico">
 <meta name="robots" content="noindex, nofollow">
 <title>@yield('title', 'Сметководство КРСТЕ')</title>
 <style>
   :root {
     --bg: #f4f5f7; --panel: #ffffff; --ink: #1c2430; --muted: #5f6b7a; --line: #dde1e7;
-    --accent: #1f5f8b; --accent-soft: #e7f0f7; --ok: #1e7a46; --ok-soft: #e8f5ed;
+    --accent: #5b2a9d; --accent-soft: #efe8fb; --ok: #1e7a46; --ok-soft: #e8f5ed;
     --warn: #9a5b00; --warn-soft: #fdf3e2; --new: #b4232c;
-    --owner: #1f5f8b; --accountant: #6b3fa0;
+    --owner: #1f5f8b; --accountant: #a0487a;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; }

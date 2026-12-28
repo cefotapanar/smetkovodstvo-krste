@@ -259,3 +259,10 @@ def cleanup() -> None:
     """Пакетот (~12 MB) и отпакуваното не треба никому по ажурирањето."""
     for name in ("paket", "raspakuvano"):
         shutil.rmtree(WORK_DIR / name, ignore_errors=True)
+    try:
+        # Windows ја памети иконата на .exe-то; по нова верзија кратенката би останала со старата.
+        import ctypes
+
+        ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, None, None)   # SHCNE_ASSOCCHANGED
+    except Exception:  # noqa: BLE001 — само украс
+        pass

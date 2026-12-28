@@ -37,6 +37,18 @@ class SchemaGuardTest extends TestCase
         $this->as($admin)->getJson('/api/v1/system/roles')->assertOk();
     }
 
+    public function test_chitanje_na_tabela_shto_ushte_ja_nema_kazuva_migriraj(): void
+    {
+        [$firma, $admin] = [$this->makeFirm(), $this->makeSuper()];
+        \Illuminate\Support\Facades\Schema::drop('filings');
+        $pat = '/api/v1/vat/periods?year=2026';
+        // Базата е усогласена, а табелата ја нема → вистинска грешка, не смее да се маскира.
+        $this->as($admin, $firma)->getJson($pat)->assertStatus(500);
+
+        $this->zaostani();
+        $this->as($admin, $firma)->getJson($pat)->assertStatus(503)->assertJsonPath('error', 'schema_outdated');
+    }
+
     public function test_najavata_i_pauzata_pominuvaat(): void
     {
         $admin = $this->makeSuper(['email' => 'a@proba.mk']);

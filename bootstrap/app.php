@@ -93,6 +93,23 @@ return Application::configure(basePath: dirname(__DIR__))
             return response()->json(['error' => 'locked', 'message' => 'Прокнижен налог не смее да се менува ниту брише.'], 409);
         });
 
+        // Кодот е понов од базата: табела или колона уште ја нема. Без ова читањето
+        // даваше „Server Error“, а човекот бараше проблем во врската со серверот.
+        $exceptions->render(function (\Illuminate\Database\QueryException $e, Request $r) use ($api) {
+            $nema = in_array((string) $e->getCode(), ['42S02', '42S22'], true)
+                || str_contains($e->getMessage(), 'no such table') || str_contains($e->getMessage(), 'no such column');
+
+            try {
+                if (! $api($r) || ! $nema || \App\Support\SchemaState::isCurrent()) {
+                    return null;
+                }
+            } catch (\Throwable) {
+                return null;
+            }
+
+            return response()->json(['error' => 'schema_outdated', 'message' => 'Овој дел чека ажурирање на базата. Главниот администратор: Систем → Состојба на базата → „Мигрирај“.'], 503);
+        });
+
         $exceptions->render(function (NotFoundHttpException $e, Request $r) use ($api) {
             if (! $api($r)) {
                 return null;

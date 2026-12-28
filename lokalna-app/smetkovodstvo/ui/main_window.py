@@ -112,6 +112,8 @@ class MainWindow(tk.Tk):
         # Автоматски бекап на базата (Систем → Бекап на база) — само главен
         # администратор; серверот друг и не пушта до бекапот.
         self.avto_bekap = AvtoBekap(self) if self.is_super else None
+        if self.is_super:
+            self.after(800, self._proveri_baza)
 
         # F8 = нов документ во тековниот екран, низ целата програма (F5 веќе е
         # „освежи“ во листите). Екранот одлучува што е „нов“ (`nov_dokument`).
@@ -733,6 +735,36 @@ class MainWindow(tk.Tk):
         item = nav.po_kluch(values[0])
         if item is not None:
             self._open_screen(item)
+
+    def _proveri_baza(self) -> None:
+        """
+        По нова верзија на серверот базата чека „Мигрирај“, а новите делови до тогаш не
+        работат. Главниот администратор го дознава тука, не од грешка во некој екран.
+        """
+        def po(s) -> None:
+            n = len(s.get("pending") or [])
+            if not n or not widgets.confirm(
+                    self, f"Серверот е ажуриран, а базата чека {n} {'измена' if n == 1 else 'измени'}.\n"
+                          "Додека не се изврши, дел од екраните не работат и не може да се запишува.\n\n"
+                          "Да се изврши сега? Трае кратко."):
+                return
+            self.set_status("Базата се ажурира…")
+            widgets.run_in_thread(self, work=lambda: client.post("system/schema/migrate", timeout=600),
+                                  done=gotovo, fail=self.handle_api_error)
+
+        def gotovo(r) -> None:
+            self.set_status("")
+            log.info("Мигрирај од понудата при отворање: %s", r.get("message"))
+            if not r.get("ok"):
+                widgets.error(self, r.get("message") or "Базата не се ажурираше.", "База")
+                return
+            widgets.info(self, "Базата е ажурирана. Сега работат сите делови.", "База")
+            # Прозорецот одново: отворените екрани се полнети пред измената.
+            self.nov_izgled = True
+            self._close()
+
+        client = self.client     # нишката не држи прозорец
+        widgets.run_in_thread(self, work=lambda: client.get("system/schema"), done=po, fail=lambda _e: None)
 
     def _open_screen(self, item) -> None:
         """
