@@ -113,7 +113,7 @@ final class Partneri
                 $zb[$key] = Money::out(array_sum(array_map(fn ($x) => Money::cents($x[$key] ?? 0), $r)));
             }
         }
-        $o = new Opis(Vidovi::label($d->kind).' '.$d->number, date('d.m.Y', strtotime($d->date)).($d->description ? ' · '.$d->description : ''));
+        $o = new Opis(Vidovi::ime($d).' '.$d->number, date('d.m.Y', strtotime($d->date)).($d->description ? ' · '.$d->description : ''));
         $o->del($k, $r, $zb, null, array_values(array_filter([$d->partner ? "Клиент: {$d->partner->name}".($d->partner->tax_id ? ", ЕДБ {$d->partner->tax_id}" : '') : null, $d->currency !== 'MKD' ? "Валута: {$d->currency}, курс ".rtrim(rtrim($d->rate, '0'), '.') : null, $d->entry ? 'Прокнижен: '.$d->entry->label() : 'Непрокнижен'])));
         if ($z === 'presmetki') {
             $o->zabeleska('Со потпишување на оваа изјава страните се согласни меѓусебните побарувања и обврски да се затворат во наведениот износ.')->potpisi('За првата страна', 'За втората страна');

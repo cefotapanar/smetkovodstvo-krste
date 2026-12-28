@@ -2,10 +2,12 @@
 
 namespace App\Moduli;
 
+use App\Actions\Ledger\OpenItems;
 use App\Exceptions\DocumentLocked;
 use App\Models\Document;
 use App\Models\Firm;
 use App\Models\JournalEntry;
+use App\Models\JournalLine;
 use App\Models\User;
 use App\Support\Money;
 use Illuminate\Support\Facades\DB;
@@ -142,12 +144,43 @@ final class Dokumenti
                 throw ValidationException::withMessages(['rows' => 'Документот нема износи за книжење.']);
             }
             $firm = Firm::findOrFail($d->firm_id);
-            $opis = trim(Vidovi::label($d->kind).' '.$d->number.($d->partner ? ' — '.$d->partner->name : '').($d->description ? ' · '.$d->description : ''));
+            $opis = trim(Vidovi::ime($d).' '.$d->number.($d->partner ? ' — '.$d->partner->name : '').($d->description ? ' · '.$d->description : ''));
             $e = Knizi::nalog($firm, $user, Vidovi::SITE[$d->kind][2], substr((string) $d->date, 0, 10), $opis, $k['lines'], $k['vat'], 'document', $d->id);
             $d->update(['status' => 'posted', 'journal_entry_id' => $e->id]);
+            self::zatvoriStorno($firm, $d, $user);
 
             return $e;
         }, 3);
+    }
+
+    /**
+     * Сторно фактурата од Крсте е СВОЈ документ (исти конта, минус), не сторно на налогот — па двете
+     * би останале „отворени“: оригиналот со доспеан рок и камата. Се затвораат меѓусебно, која и да се
+     * книжи втора. Врската е описот „Сторно на <број>“ (KONEKTOR.md); нема ли пар — остануваат отворени.
+     */
+    private static function zatvoriStorno(Firm $firm, Document $d, User $user): void
+    {
+        if (! in_array($d->kind, ['sales_invoice', 'purchase_invoice'], true) || ! $d->number || ! $d->partner_id) {
+            return;
+        }
+        $storno = Money::cents($d->total) < 0;
+        if ($storno && ! preg_match('/^Сторно на (\S+)$/u', trim((string) $d->description), $m)) {
+            return;
+        }
+        $par = Document::where('firm_id', $firm->id)->where('kind', $d->kind)->where('partner_id', $d->partner_id)->where('status', 'posted')
+            ->when($storno, fn ($q) => $q->where('number', $m[1])->where('total', '>', 0), fn ($q) => $q->where('description', "Сторно на {$d->number}")->where('total', '<', 0))
+            ->first();
+        if (! $par?->journal_entry_id) {
+            return;
+        }
+        $strana = fn (int $nalog) => JournalLine::where('journal_entry_id', $nalog)->where('partner_id', $d->partner_id)
+            ->whereHas('account', fn ($q) => $q->where('needs_partner', true))->orderBy('line_no')->first();
+        [$a, $b] = [$strana($d->journal_entry_id), $strana($par->journal_entry_id)];
+        try {
+            $a && $b && app(OpenItems::class)->match($firm, $user, $a->id, $b->id, null, 'storno');
+        } catch (ValidationException) {
+            // Оригиналот е веќе платен: сторното останува отворено — толку му се враќа на купувачот.
+        }
     }
 
     /** Ист број од ист клиент — најчестата причина за двојно книжена фактура. */

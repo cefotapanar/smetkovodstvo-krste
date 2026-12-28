@@ -129,6 +129,35 @@ class KrsteTest extends TestCase
         return array_map(fn ($k) => array_intersect_key($k, ErpRecord::SOSTOJBI), array_column($o['kinds'], null, 'key'));
     }
 
+    public function test_storno_faktura_se_knizi_so_minus_i_se_zatvora_so_originalot(): void
+    {
+        foreach ([[1, 2], [2, 1]] as $i => $red) {
+            [$f, $u] = $this->povrzana();
+            $this->f(1);
+            $minus = ['total' => -1180, 'date' => '2027-02-03', 'tax_date' => '2027-02-03', 'due_date' => '2027-02-03', 'description' => 'Сторно на ИФ-2027-0001',
+                'rows' => [['code' => 'goods', 'base' => -1000, 'vat' => -180, 'tax_code' => 'И18']]];
+            $this->f(2, $minus);
+            Krste::osvezi($f, true);
+            Krste::uvezi($f, 'sales_invoice', 'new', null, $u);
+            $dok = fn (int $id) => Document::where('firm_id', $f->id)->where('external_id', (string) $id)->first();
+            foreach ($red as $id) {
+                \App\Moduli\Dokumenti::post($dok($id), $u);
+            }
+            $s = $dok(2)->entry->load('lines.account', 'vat');
+            $this->assertStringStartsWith('Сторно на излезна фактура ИФ-2027-0002', $s->description);
+            $kupuvac = $s->lines->first(fn ($l) => $l->partner_id !== null);
+            $this->assertStringStartsWith('120', $kupuvac->account->code);
+            $this->assertEquals([-1180, 0], [(float) $kupuvac->debit, (float) $kupuvac->credit]);
+            $this->assertEquals([-1000, -180, '2027-02-03'], [(float) $s->vat[0]->base, (float) $s->vat[0]->vat, substr((string) $s->vat[0]->tax_date, 0, 10)]);
+            $this->assertCount(0, \App\Moduli\Naplata::otvoreni($f, 'receivable'), "редослед $i");
+            $this->assertSame([], \App\Moduli\Naplata::kamata($f, $dok(1)->partner_id, '2027-01-01', '2027-12-31')['rows']);
+            // Раскнижено сторно: фактурата е пак отворена.
+            app(\App\Actions\Journal\StornoEntry::class)->run($dok(2)->entry, $u);
+            $this->assertSame([118000], array_column(\App\Moduli\Naplata::otvoreni($f, 'receivable'), 'ostatok'));
+            $this->dok = [];
+        }
+    }
+
     public function test_povrzuvanjeto_samo_administrator_so_tocen_kluc_i_ista_firma(): void
     {
         [$f, $u] = $this->ledgerFirm();

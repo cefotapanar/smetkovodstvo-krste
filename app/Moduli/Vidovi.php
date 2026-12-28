@@ -55,6 +55,17 @@ final class Vidovi
         return self::SITE[$kind][0] ?? $kind;
     }
 
+    /** Како `label`, но сторно фактурата (ист вид, негативен износ) се кажува со име — инаку изгледа како обична. */
+    public static function ime(\App\Models\Document $d): string
+    {
+        return match (true) {
+            (float) $d->total >= 0          => self::label($d->kind),
+            $d->kind === 'sales_invoice'    => 'Сторно на излезна фактура',
+            $d->kind === 'purchase_invoice' => 'Сторно на влезна фактура',
+            default                         => self::label($d->kind),
+        };
+    }
+
     public static function grupa(string $kind): string
     {
         return self::SITE[$kind][1];

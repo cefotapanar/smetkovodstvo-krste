@@ -67,9 +67,9 @@ final class OpenItems
             ->whereNull('storno_of_id')->whereNotIn('id', JournalEntry::where('firm_id', $firm->id)->whereNotNull('storno_of_id')->select('storno_of_id'))->max('year');
     }
 
-    public function match(Firm $firm, User $user, int $lineId, int $otherId, ?string $amount = null): OpenItemMatch
+    public function match(Firm $firm, User $user, int $lineId, int $otherId, ?string $amount = null, string $kind = 'manual'): OpenItemMatch
     {
-        return DB::transaction(function () use ($firm, $user, $lineId, $otherId, $amount) {
+        return DB::transaction(function () use ($firm, $user, $lineId, $otherId, $amount, $kind) {
             $lines = $this->postedLines($firm)->whereIn('journal_lines.id', [$lineId, $otherId])
                 ->with('account')->lockForUpdate()->get(['journal_lines.*'])->keyBy('id');
 
@@ -102,7 +102,7 @@ final class OpenItems
 
             return OpenItemMatch::create([
                 'firm_id' => $firm->id, 'line_a_id' => $a->id, 'line_b_id' => $b->id,
-                'amount' => Money::db($want), 'kind' => 'manual', 'created_by' => $user->id,
+                'amount' => Money::db($want), 'kind' => $kind, 'created_by' => $user->id,
             ]);
         }, 3);
     }

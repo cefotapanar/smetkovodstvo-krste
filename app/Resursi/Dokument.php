@@ -140,7 +140,7 @@ class Dokument extends Resurs
     public function row(Model $m): array
     {
         return [
-            'id' => $m->id, 'kind' => $m->kind, 'kind_label' => Vidovi::label($m->kind), 'source' => $m->source, 'external_id' => $m->external_id,
+            'id' => $m->id, 'kind' => $m->kind, 'kind_label' => Vidovi::ime($m), 'source' => $m->source, 'external_id' => $m->external_id,
             'number' => $m->number, 'date' => self::d($m->date), 'tax_date' => self::d($m->tax_date), 'due_date' => self::d($m->due_date),
             'partner' => self::partner($m->partner) ?? ($m->partner_data ? ['id' => null] + $m->partner_data : null),
             'currency' => $m->currency, 'rate' => (float) $m->rate, 'total' => (float) $m->total, 'description' => $m->description,
@@ -168,7 +168,7 @@ class Dokument extends Resurs
 
     public function name(Model $m): string
     {
-        return Vidovi::label($m->kind).' '.$m->number;
+        return Vidovi::ime($m).' '.$m->number;
     }
 
     // ── дејства ─────────────────────────────────────────────────────────────
