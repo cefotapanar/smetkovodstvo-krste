@@ -6,6 +6,7 @@ use App\Models\Concerns\BelongsToFirm;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /** Документ за контирање — рачен или од ЕРП-от, ист облик. */
 class Document extends Model
@@ -35,6 +36,12 @@ class Document extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /** Записот од Крсте. ⚠ `local_id` кај клиент и артикл е друг број — затоа само видовите документи. */
+    public function erpRecord(): HasOne
+    {
+        return $this->hasOne(ErpRecord::class, 'local_id')->whereIn('kind', \App\Moduli\Krste::vidovi(true));
     }
 
     public function rows(): HasMany

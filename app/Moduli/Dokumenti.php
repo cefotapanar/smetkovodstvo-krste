@@ -88,6 +88,45 @@ final class Dokumenti
 
     public static function post(Document $d, User $user): JournalEntry
     {
+        $r = self::postSite([$d], $user);
+
+        return $r['greshki'][$d->id] ?? null ? throw $r['greshki'][$d->id] : $r['nalozi'][$d->id];
+    }
+
+    /**
+     * Единствениот пат до налогот: прво Крсте се согласува и ја заклучува фактурата (сите одеднаш —
+     * нивниот бројач е по барање), па секој документ во своја трансакција.
+     *
+     * @param  iterable<Document>  $dokumenti
+     * @return array{nalozi: array<int, JournalEntry>, greshki: array<int, ValidationException|DocumentLocked>}
+     */
+    public static function postSite(iterable $dokumenti, User $user): array
+    {
+        $nalozi = [];
+        $greshki = Krste::proknizi($dokumenti);
+        $pagja = [];
+        try {
+            foreach ($dokumenti as $d) {
+                if (isset($greshki[$d->id])) {
+                    continue;
+                }
+                $pagja[$d->id] = $d->id;
+                try {
+                    $nalozi[$d->id] = self::knizi($d, $user);
+                    unset($pagja[$d->id]);
+                } catch (ValidationException|DocumentLocked $e) {
+                    $greshki[$d->id] = $e;
+                }
+            }
+        } finally {
+            Krste::otkluci($pagja);     // паднат налог не смее да ја остави фактурата заклучена
+        }
+
+        return ['nalozi' => $nalozi, 'greshki' => $greshki];
+    }
+
+    private static function knizi(Document $d, User $user): JournalEntry
+    {
         return DB::transaction(function () use ($d, $user) {
             // Бројачот на фирмата секогаш ПРВ — инаку две истовремени книжења се заклучуваат меѓусебно.
             \App\Actions\Ledger\Counters::lock(Firm::findOrFail($d->firm_id), 'chain');

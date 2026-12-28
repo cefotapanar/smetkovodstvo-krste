@@ -38,7 +38,12 @@ final class Izvori
             // Остатокот амортизација книжен со отуѓувањето паѓа заедно со него.
             \App\Models\DepreciationRun::where('journal_entry_id', $original->id)->where('status', 'disposal')->get()->each->delete();
         }
+        $ids = $original->source_type === 'document' ? DB::table($t[0])->where('journal_entry_id', $original->id)->pluck('id')->all() : [];
         DB::table($t[0])->where('journal_entry_id', $original->id)->update($set);
+        if ($ids) {
+            // По commit: ЕРП-от што не одговара не смее да запре сторно.
+            DB::afterCommit(fn () => Krste::otkluci($ids));
+        }
     }
 
     public static function label(?string $type): ?string

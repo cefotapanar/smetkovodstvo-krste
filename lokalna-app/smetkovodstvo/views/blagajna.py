@@ -98,7 +98,7 @@ class Screen(Spisok):
     def red_dejstva(self, red) -> None:
         self.grupa_dokument(red)
         if self.moze_pisuva:
-            self.grupa_kopcinja(red, [("✔ Прокнижи ден", self.proknizi_den, "Сите непрокнижени на благајната за денот на избраната — во еден налог.")])
+            self.kopce_knizi(self.grupa_kopcinja(red, [("✔ Прокнижи ден", self.proknizi_den, "Сите непрокнижени на благајната за денот на избраната — во еден налог.")])[0])
         self.grupa_kopcinja(red, [("📖 Налог", self.otvori_nalog, None)] + ([("↩ Сторно", self.storno, "Налогот за денот се сторнира; уплатниците пак се менуваат.")] if self.window.smee("journal.write") else []))
         self.grupa_kopcinja(red, [("📔 Дневник", self.dnevnik, "Благајнички дневник (извештај) за еден ден."), ("📎 Прилози", self.prilozi, None)])
 

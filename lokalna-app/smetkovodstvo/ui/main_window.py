@@ -74,6 +74,8 @@ class MainWindow(tk.Tk):
         #: Шифрарници што се бараат постојано (конта, места на трошок) — еднаш по прозорец.
         self.kesh: dict = {}
         self.krste_n = 0
+        #: Пробен период (прекинувачот е во Крсте): се раскнижува со еден клик. Во живо го нема.
+        self.krste_proben = False
         self.title(f"Сметководство КРСТЕ — {self.company_name}")
         # Големината при „Врати надолу“ (двоен клик на насловот); програмата
         # СЕ ОТВОРА максимизирана — документите со многу колони (фактура,
@@ -363,6 +365,7 @@ class MainWindow(tk.Tk):
 
     def krste_stigna(self, s: dict) -> None:
         """Свежа состојба од `krste` (од Почетната, екранот или чуварот) → бројот на сите места."""
+        self.krste_proben = bool(s.get("connected") and s.get("trial"))
         n = krste.za_prezemanje(self, s)
         if n == self.krste_n:
             return

@@ -12,7 +12,7 @@ from ..format import datum
 from ..ui import widgets
 from ..ui.stavki import Kolona, Stavki, za_server
 from .forma import RecordDialog
-from .osnova import KOL_KNIZENJE, OtvoreniStavki, Spisok, den, id_, iznos, otvori_nalog, storno_dijalog
+from .osnova import KNIZENO, KNIZI, KOL_KNIZENJE, OtvoreniStavki, Spisok, den, id_, iznos, otvori_nalog, storno_dijalog
 
 F = widgets.Field
 
@@ -163,10 +163,12 @@ class Screen(Spisok):
         self.grupa_dokument(red)
         k = []
         if self.moze_pisuva:
-            k = [("✔ Прокнижи", self.proknizi, "Добива број и повеќе не се менува — само сторно."),
+            k = [(KNIZI, self.proknizi, "Добива број и повеќе не се менува — само сторно."),
                  ("↩ Сторно", self.storno, "Црвено сторно: ист налог со минус."),
                  ("⎘ Копирај", self.kopiraj, "Нов нацрт со истите ставки.")]
-        self.grupa_kopcinja(red, k)
+        k = self.grupa_kopcinja(red, k, widgets.sirina_kopce(KNIZENO))
+        if k:
+            self.kopce_knizi(k[0])
         self.grupa_kopcinja(red, [("📖 Отвори", self.kontiranje, None), ("📎 Прилози", self.prilozi, None)])
 
     def proknizi(self) -> None:

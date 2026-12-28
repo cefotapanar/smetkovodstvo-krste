@@ -2,7 +2,7 @@
 """
 Преземи од Крсте: по вид (Клиенти, Артикли, Излезни фактури…) што е ново и што е сменето во Управник
 КРСТЕ, и увоз со еден клик. Ништо не влегува само — додека не се кликне, само се нуди.
-Преземен документ чека во „Сандаче“, а во Крсте се заклучува.
+Преземен документ чека во „Сандаче“; во Крсте се заклучува дури кога тука ќе се прокнижи.
 """
 
 from __future__ import annotations
@@ -119,7 +119,7 @@ class Screen(Screen):  # noqa: F811
             self.tabela.destroy()
         self.tabela = widgets.DataTable(self.t_ramka, columns=KOLONI[self.vid], height=20, selectmode="extended", on_select=lambda _i: self._kopcinja())
         self.tabela.pack(fill="both", expand=True)
-        self.pomos.configure(text="Увезените се заклучуваат во Крсте." if self._k().get("doc") else "Ctrl или Shift + клик за повеќе редови.")
+        self.pomos.configure(text="Во Крсте се заклучува дури кога тука ќе се прокнижи." if self._k().get("doc") else "Ctrl или Shift + клик за повеќе редови.")
 
     def _k(self) -> dict:
         return next((k for k in self.s.get("kinds") or [] if k["key"] == self.vid), {})

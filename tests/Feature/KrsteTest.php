@@ -36,6 +36,8 @@ class KrsteTest extends TestCase
 
     private bool $padnat = false;
 
+    private array $povici = [];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -63,28 +65,35 @@ class KrsteTest extends TestCase
     /** ЕРП-от според договорот: означен → заклучен → пак означен. */
     private function erpDokumenti(string $pat, Request $r)
     {
-        if (str_ends_with($pat, '/take')) {
-            return Http::response(['data' => array_map(function ($x) {
+        $this->povici[] = basename($pat);
+        if (str_ends_with($pat, '/take') || str_ends_with($pat, '/book')) {
+            $nova = str_ends_with($pat, '/book') ? 'booked' : 'taken';
+
+            return Http::response(['data' => array_map(function ($x) use ($nova) {
                 $ok = isset($this->dok[$x['id']]) && $this->dok[$x['id']]['hash'] === $x['hash'];
-                if ($ok) {
-                    $this->dok[$x['id']]['state'] = 'taken';
+                if ($ok && $this->dok[$x['id']]['state'] !== 'booked') {
+                    $this->dok[$x['id']]['state'] = $nova;
                 }
 
                 return ['id' => $x['id'], 'ok' => $ok, 'message' => $ok ? null : 'Фактурата е сменета во Крсте.'];
             }, $r['documents'])]);
         }
-        if (str_ends_with($pat, '/release')) {
-            return Http::response(['data' => array_map(function ($id) {
-                if ($this->smeeVrati && isset($this->dok[$id])) {
-                    $this->dok[$id]['state'] = 'ready';
+        if (str_ends_with($pat, '/release') || str_ends_with($pat, '/unbook')) {
+            $nova = str_ends_with($pat, '/release') ? 'ready' : 'taken';
+
+            return Http::response(['data' => array_map(function ($id) use ($nova) {
+                $sega = $this->dok[$id]['state'] ?? null;
+                $ok = $sega !== 'booked' || $this->smeeVrati;
+                if ($ok && $sega !== null && ($nova === 'ready' || $sega === 'booked')) {
+                    $this->dok[$id]['state'] = $nova;
                 }
 
-                return ['id' => $id, 'ok' => $this->smeeVrati, 'message' => $this->smeeVrati ? null : 'Пробниот период е завршен.'];
+                return ['id' => $id, 'ok' => $ok, 'message' => $ok ? null : 'Пробниот период е завршен.'];
             }, $r['ids'])]);
         }
         $site = array_values(array_filter($this->dok, fn ($x) => $x['id'] > (int) $r['after']));
 
-        return Http::response(['data' => array_slice($site, 0, 2), 'next' => count($site) > 2 ? $site[1]['id'] : null]);
+        return Http::response(['data' => array_slice($site, 0, 2), 'next' => count($site) > 2 ? $site[1]['id'] : null, 'trial' => $this->smeeVrati]);
     }
 
     private function f(int $id, array $x = []): void
@@ -290,6 +299,8 @@ class KrsteTest extends TestCase
 
         $ids = Document::orderBy('id')->pluck('id')->all();
         $this->as($u, $f)->postJson('/api/v1/r/invoices-out/-/post', ['ids' => $ids])->assertOk()->assertJsonPath('posted', 3);
+        $this->assertSame(['booked', 'booked', 'booked'], array_column($this->dok, 'state'));
+        $this->assertSame(1, array_count_values($this->povici)['book'], 'сите во едно барање');
         $saldo = fn () => (float) DB::table('journal_lines')->join('journal_entries as e', 'e.id', '=', 'journal_entry_id')->where('e.status', 'posted')->whereNotNull('partner_id')->sum(DB::raw('debit - credit'));
         $this->assertSame(11999.0, $saldo());
 
@@ -305,6 +316,88 @@ class KrsteTest extends TestCase
         $this->as($u, $f)->postJson('/api/v1/krste/refresh', ['documents' => true])->assertJsonPath('kinds.2.new', 1);
         $this->as($u, $f)->postJson('/api/v1/krste/sales_invoice/import', ['status' => 'new'])->assertJsonPath('imported', 1);
         $this->assertSame([3, 'new', 118.0], [Document::count(), Document::find($ids[1])->status, (float) Document::find($ids[1])->total]);
+    }
+
+    public function test_smenetata_po_prezemanje_ne_se_knizi(): void
+    {
+        [$f, $u] = $this->povrzana();
+        foreach ([1, 2, 3, 4] as $i) {
+            $this->f($i);
+        }
+        Krste::osvezi($f, true);
+        Krste::uvezi($f, 'sales_invoice', 'new', null, $u);
+        $d = fn (int $i) => Document::where('external_id', (string) $i)->first();
+        $knizi = fn (int $i) => $this->as($u, $f)->postJson("/api/v1/r/inbox/{$d($i)->id}/post");
+
+        // Сменета и тргната: уште пред да се освежи, Крсте одбива.
+        $this->f(1, ['total' => 118, 'rows' => [['code' => 'goods', 'base' => 100, 'vat' => 18, 'tax_code' => 'И18']]]);
+        $this->dok[1]['state'] = 'taken';
+        unset($this->dok[2]);
+        $this->assertStringContainsString('сменета', $knizi(1)->assertStatus(409)->json('message'));
+        $knizi(2)->assertStatus(409);
+        $this->as($u, $f)->postJson('/api/v1/r/inbox/-/post', ['ids' => Document::pluck('id')->all()])->assertOk()->assertJsonPath('posted', 2)->assertJsonCount(2, 'errors');
+        $this->assertSame(['taken', 'booked', 'booked'], array_column($this->dok, 'state'));
+
+        Krste::osvezi($f, true);
+        $beleshki = array_column($this->as($u, $f)->getJson('/api/v1/r/inbox')->assertOk()->json('data'), 'erp_note', 'external_id');
+        $this->assertEquals([1 => 'сменет во Крсте', 2 => 'тргнат во Крсте', 3 => null, 4 => null], $beleshki);
+        Krste::uvezi($f, 'sales_invoice', 'changed', null, $u);
+        $knizi(1)->assertOk();
+        $this->assertSame(['booked', 118.0], [$this->dok[1]['state'], (float) $d(1)->total]);
+
+        // Крсте не одговара → не се книжи; а сторното не го чека.
+        $this->f(5);
+        Krste::osvezi($f, true);
+        Krste::uvezi($f, 'sales_invoice', 'new', null, $u);
+        $this->padnat = true;
+        $knizi(5)->assertStatus(409);
+        $this->as($u, $f)->postJson("/api/v1/journal/{$d(3)->journal_entry_id}/storno")->assertCreated();
+        $this->assertSame(['new', 'new', 'booked'], [$d(5)->status, $d(3)->status, $this->dok[3]['state']]);
+        $this->padnat = false;
+        Krste::osvezi($f, true);
+        $this->assertSame('booked', $this->dok[3]['state'], 'можеби токму сега се книжи');
+        $this->travel(11)->minutes();
+        Krste::osvezi($f, true);
+        $this->assertSame('taken', $this->dok[3]['state']);
+    }
+
+    public function test_storno_ja_otkluchuva_vo_probniot_period_a_vo_zivo_ne(): void
+    {
+        [$f, $u] = $this->povrzana();
+        $this->f(1);
+        $this->f(2);
+        Krste::osvezi($f, true);
+        Krste::uvezi($f, 'sales_invoice', 'new', null, $u);
+        $d = fn (int $i) => Document::where('external_id', (string) $i)->first();
+        $storno = fn (int $i) => $this->as($u, $f)->postJson("/api/v1/journal/{$d($i)->journal_entry_id}/storno")->assertCreated();
+        $knizi = fn (int $i) => $this->as($u, $f)->postJson("/api/v1/r/inbox/{$d($i)->id}/post");
+
+        $knizi(1)->assertOk();
+        $storno(1);
+        $this->assertSame(['taken', 'new'], [$this->dok[1]['state'], $d(1)->status]);
+        $knizi(1)->assertOk();
+
+        // Прокнижена пред Крсте да знае за „прокнижена“ → се заклучува на првата проверка.
+        $this->dok[1]['state'] = 'taken';
+        $this->as($u, $f)->postJson('/api/v1/krste/refresh', ['documents' => true])->assertOk()->assertJsonPath('trial', true);
+        $this->assertSame('booked', $this->dok[1]['state']);
+
+        // Падне ли налогот, фактурата не останува заклучена таму.
+        \App\Models\PeriodLock::create(['firm_id' => $f->id, 'year' => 2027, 'month' => 1, 'locked_by' => $u->id]);
+        $this->assertGreaterThanOrEqual(400, $knizi(2)->status());
+        $this->assertSame('taken', $this->dok[2]['state']);
+        \App\Models\PeriodLock::query()->delete();
+
+        // Во живо: сторното тука оди, таму останува заклучена; повторното книжење пак поминува.
+        $this->smeeVrati = false;
+        $this->as($u, $f)->postJson('/api/v1/krste/refresh', ['documents' => true])->assertJsonPath('trial', false);
+        $storno(1);
+        $this->assertSame(['booked', 'new'], [$this->dok[1]['state'], $d(1)->status]);
+        $this->travel(11)->minutes();
+        $this->povici = [];
+        Krste::osvezi($f, true);
+        $this->assertNotContains('unbook', $this->povici, 'не прашува во круг');
+        $knizi(1)->assertOk();
     }
 
     public function test_faktura_smeneta_otkliknata_ili_neispravna_ne_vleguva(): void

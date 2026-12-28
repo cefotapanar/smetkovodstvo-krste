@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Support\Money;
 use App\Support\Smetka;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
@@ -41,7 +42,7 @@ final class Krste
         'sales_invoice' => ['label' => 'Излезни фактури', 'pat' => 'documents/sales_invoice', 'screen' => 'fakturi', 'doc' => true],
     ];
 
-    /** По колку документи се заклучуваат во ЕРП-от со едно барање. */
+    /** По колку документи одат во ЕРП-от со едно барање. */
     private const PO_DOKUMENTI = 200;
 
     /** @return list<string> видовите што се документи (true) или шифрарници (false) */
@@ -123,6 +124,7 @@ final class Krste
             // Прво СÈ се прочитува, па се запишува: прекин на половина не смее да
             // ги прогласи останатите за „избришани во Крсте“.
             $site = [];
+            $proben = null;
             foreach (self::VIDOVI as $vid => $v) {
                 if ($samoDokumenti && empty($v['doc'])) {
                     continue;
@@ -137,6 +139,7 @@ final class Krste
                     foreach ($o['data'] as $r) {
                         $site[$vid][(int) $r['id']] = $r;
                     }
+                    $proben = $o['trial'] ?? $proben;
                     $sled = $o['next'] ?? null;
                     if ($sled !== null && (int) $sled <= $po) {
                         throw ValidationException::withMessages(['krste' => 'Крсте врати неочекуван одговор.']);
@@ -157,6 +160,130 @@ final class Krste
             }
             $c->update(['last_error' => null] + ($samoDokumenti ? [] : ['last_sync_at' => now(), 'first_sync_at' => $c->first_sync_at ?? now()]));
         }, 3);
+        if ($proben !== null && $proben !== self::proben($f)) {
+            Cache::forever(self::kluchProben($f), (bool) $proben);
+        }
+        foreach (self::vidovi(true) as $vid) {
+            self::izramni($f, $vid, $site[$vid] ?? []);
+        }
+    }
+
+    private static function kluchProben(Firm $f): string
+    {
+        return "krste.proben.{$f->id}";
+    }
+
+    /** Пробен период: прекинувачот е ЕДЕН и е во Крсте (Подесувања → Сметководство); тука само се памети. */
+    public static function proben(Firm $f): bool
+    {
+        return (bool) Cache::get(self::kluchProben($f), true);
+    }
+
+    /**
+     * Бравата таму = прокнижен тука. Се разидуваат само кога врската паднала точно меѓу двете
+     * (или прокнижено пред да постои `book`) — секоја проверка ги израмнува.
+     */
+    private static function izramni(Firm $f, string $vid, array $zapisi): void
+    {
+        $zakluceni = array_keys(array_filter($zapisi, fn ($r) => ($r['state'] ?? '') === 'booked'));
+        $e = fn () => ErpRecord::ofFirm($f)->where('kind', $vid)->whereNotNull('local_id')->where('gone', false);
+        $statusi = fn ($q, string $op) => $q->whereIn('local_id', Document::where('firm_id', $f->id)->where('kind', $vid)->where('status', $op, 'posted')->select('id'));
+
+        $treba = $statusi($e(), '=')->whereNotIn('external_id', $zakluceni)->whereColumn('imported_hash', 'hash')->get();
+        if ($treba->isNotEmpty() && ($c = ErpConnection::ofFirm($f)->first())) {
+            rescue(fn () => self::prati($c, $vid, 'book', $treba), report: false);
+        }
+        // ⚠ Не веднаш: налогот што токму сега се книжи е заклучен таму, а тука уште „нов“.
+        if ($zakluceni && self::proben($f)) {
+            self::otkluci($statusi($e(), '!=')->whereIn('external_id', $zakluceni)->where('updated_at', '<', now()->subMinutes(10))->pluck('local_id')->all());
+        }
+    }
+
+    // ── книжење: бравата во Крсте ───────────────────────────────────────────
+
+    /** @return array<int, array> ид во ЕРП-от → одговорот; `book` носи отисок на преземената верзија */
+    private static function prati(ErpConnection $c, string $vid, string $sto, \Illuminate\Support\Collection $zapisi): array
+    {
+        $o = [];
+        foreach ($zapisi->chunk(self::PO_DOKUMENTI) as $del) {
+            ErpRecord::whereIn('id', $del->pluck('id'))->update(['updated_at' => now()]);
+            $telo = $sto === 'unbook' ? ['ids' => $del->pluck('external_id')->values()->all()]
+                : ['documents' => $del->map(fn ($e) => ['id' => $e->external_id, 'hash' => $e->imported_data['hash'] ?? ''])->values()->all()];
+            $o += collect(self::zemi($c->url, $c->token, self::VIDOVI[$vid]['pat'].'/'.$sto, telo: $telo)['data'] ?? [])->keyBy('id')->all();
+        }
+
+        return $o;
+    }
+
+    /**
+     * Пред налогот: секој преземен документ се потврдува и се заклучува во Крсте. Сменет таму, тргнат
+     * или Крсте не одговара → не се книжи (нема од каде да се знае дали е ист). Другите не прашуваат ништо.
+     *
+     * @param  iterable<Document>  $dokumenti
+     * @return array<int, DocumentLocked>  ид на документот → зошто не смее
+     */
+    public static function proknizi(iterable $dokumenti): array
+    {
+        $ne = [];
+        $grupi = collect($dokumenti)->filter(fn ($d) => $d->source === 'erp' && in_array($d->status, ['new', 'checked'], true) && ! empty(self::VIDOVI[$d->kind]['doc']))
+            ->groupBy(fn ($d) => "{$d->firm_id}|{$d->kind}");
+        foreach (self::ima() ? $grupi : [] as $kluch => $del) {
+            [$firma, $vid] = explode('|', $kluch);
+            $zapisi = ErpRecord::where('firm_id', $firma)->where('kind', $vid)->whereIn('local_id', $del->pluck('id'))->get();
+            if ($zapisi->isEmpty()) {
+                continue;       // увезен од датотека
+            }
+            $c = ErpConnection::where('firm_id', $firma)->first();
+            foreach ($zapisi->chunk(self::PO_DOKUMENTI) as $x) {
+                try {
+                    $o = $c ? self::prati($c, $vid, 'book', $x) : [];
+                    $zosto = $c ? 'Крсте не го потврди документот.' : 'Врската со Крсте не е поставена.';
+                } catch (ValidationException $e) {
+                    $o = [];
+                    $zosto = $e->validator->errors()->first();
+                }
+                foreach ($x as $e) {
+                    if (empty($o[$e->external_id]['ok'])) {
+                        $ne[$e->local_id] = new DocumentLocked('Не е прокнижен: '.(($o[$e->external_id]['message'] ?? null) ?: $zosto));
+                    }
+                }
+            }
+        }
+
+        return $ne;
+    }
+
+    /**
+     * Непрокнижен документ не смее да остане заклучен во Крсте (сторно, паднат налог). Не фрла:
+     * што не поминало сега, го дофаќа `izramni`. Во живо Крсте одбива — таму останува заклучен.
+     *
+     * @param  list<int>|array<int, int>  $ids  наши документи
+     */
+    public static function otkluci(array $ids): void
+    {
+        if ($ids === [] || ! self::ima()) {
+            return;
+        }
+        $zapisi = ErpRecord::whereIn('kind', self::vidovi(true))->whereIn('local_id', Document::whereIn('id', $ids)->where('source', 'erp')->where('status', '!=', 'posted')->select('id'))->get();
+        foreach ($zapisi->groupBy(fn ($e) => "{$e->firm_id}|{$e->kind}") as $kluch => $del) {
+            [$firma, $vid] = explode('|', $kluch);
+            if ($c = ErpConnection::where('firm_id', $firma)->first()) {
+                rescue(fn () => self::prati($c, $vid, 'unbook', $del), report: false);
+            }
+        }
+    }
+
+    /** Што се случило со документот во Крсте по преземањето — додека не е прокнижен. */
+    public static function zabeleshka(Document $d): ?string
+    {
+        $e = $d->status !== 'posted' && $d->status !== 'withdrawn' && self::ima() ? $d->erpRecord : null;
+
+        return match (true) {
+            $e === null                  => null,
+            $e->gone                     => 'тргнат во Крсте',
+            $e->hash !== $e->imported_hash => 'сменет во Крсте',
+            default                      => null,
+        };
     }
 
     private static function zapishi(Firm $f, string $vid, array $zapisi, bool $vekje): void
@@ -166,7 +293,7 @@ final class Krste
         foreach ($zapisi as $id => $r) {
             $dok = ! empty(self::VIDOVI[$vid]['doc']);
             $koristen = $dok || ($r['used'] ?? false);
-            // Не се податок за записот: прва фактура не го прави клиентот „сменет“, заклучувањето — документот.
+            // Не се податок за записот: прва фактура не го прави клиентот „сменет“, состојбата таму — документот.
             unset($r['used'], $r['state']);
             $ime = mb_substr($dok ? trim(($r['number'] ?? '').' '.($r['partner']['name'] ?? '')) : (string) $r['name'], 0, 255);
             $h = hash('sha256', json_encode($r, JSON_UNESCAPED_UNICODE));
@@ -192,7 +319,8 @@ final class Krste
     public static function sostojba(Firm $f): array
     {
         $c = self::ima() ? ErpConnection::ofFirm($f)->first() : null;
-        $o = ['connected' => $c !== null, 'url' => $c?->url, 'last_sync_at' => $c?->last_sync_at?->toIso8601String(), 'last_error' => $c?->last_error, 'kinds' => []];
+        $o = ['connected' => $c !== null, 'url' => $c?->url, 'last_sync_at' => $c?->last_sync_at?->toIso8601String(), 'last_error' => $c?->last_error,
+            'trial' => $c !== null && self::proben($f), 'kinds' => []];
         foreach ($c ? self::VIDOVI : [] as $k => $v) {
             $red = ['key' => $k, 'label' => $v['label'], 'screen' => $v['screen'], 'doc' => ! empty($v['doc'])];
             foreach (array_keys(ErpRecord::SOSTOJBI) as $s) {
@@ -339,8 +467,8 @@ final class Krste
     }
 
     /**
-     * Прво ЕРП-от ги заклучува, па влегуваат тука. Прекин меѓу двете не прави штета: заклучен
-     * документ што го немаме и понатаму се нуди како нов, а второто заклучување е безбедно.
+     * Прво ЕРП-от ги означува како преземени (таму уште се менуваат), па влегуваат тука. Прекин меѓу
+     * двете не прави штета: таков документ и понатаму се нуди како нов, а повторувањето е безбедно.
      *
      * @param  list<int>  $ids
      */

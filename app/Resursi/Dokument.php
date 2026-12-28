@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Moduli\Dokumenti;
 use App\Moduli\Knizi;
 use App\Moduli\Kontiranje;
+use App\Moduli\Krste;
 use App\Moduli\Vidovi;
 use App\Support\Money;
 use App\Support\Transliterator;
@@ -35,7 +36,7 @@ class Dokument extends Resurs
 
     public function query(Request $r): Builder
     {
-        $q = parent::query($r)->with(['partner', 'entry.type']);
+        $q = parent::query($r)->with(['partner', 'entry.type', ...(Krste::ima() ? ['erpRecord'] : [])]);
 
         return $this->grupa ? $q->whereIn('kind', Vidovi::vo($this->grupa)) : $q->where('source', 'erp');
     }
@@ -144,6 +145,7 @@ class Dokument extends Resurs
             'partner' => self::partner($m->partner) ?? ($m->partner_data ? ['id' => null] + $m->partner_data : null),
             'currency' => $m->currency, 'rate' => (float) $m->rate, 'total' => (float) $m->total, 'description' => $m->description,
             'status' => $m->status, 'status_label' => self::SOSTOJBI[$m->status] ?? $m->status, 'entry' => self::nalog($m),
+            'erp_note' => $m->source === 'erp' ? Krste::zabeleshka($m) : null,
         ];
     }
 
@@ -201,16 +203,11 @@ class Dokument extends Resurs
     public function allPost(Request $r): array
     {
         $ids = $r->validate(['ids' => ['required', 'array', 'max:500'], 'ids.*' => ['integer']])['ids'];
-        $ok = 0;
-        $greshki = [];
-        foreach ($this->query($r)->whereIn('id', $ids)->orderBy('date')->orderBy('id')->get() as $d) {
-            try {
-                Dokumenti::post($d, $r->user());
-                $ok++;
-            } catch (\Illuminate\Validation\ValidationException|\App\Exceptions\DocumentLocked $e) {
-                $greshki[] = ['id' => $d->id, 'label' => $this->name($d), 'message' => $e->getMessage()];
-            }
-        }
+        $site = $this->query($r)->whereIn('id', $ids)->orderBy('date')->orderBy('id')->get();
+        $o = Dokumenti::postSite($site, $r->user());
+        $ok = count($o['nalozi']);
+        $greshki = $site->filter(fn ($d) => isset($o['greshki'][$d->id]))
+            ->map(fn ($d) => ['id' => $d->id, 'label' => $this->name($d), 'message' => $o['greshki'][$d->id]->getMessage()])->values()->all();
 
         return ['message' => "Прокнижени: {$ok}".($greshki ? ', непрокнижени: '.count($greshki) : '').'.', 'posted' => $ok, 'errors' => $greshki];
     }
@@ -249,7 +246,7 @@ class Dokument extends Resurs
 
     public function doReturn(Document $d, Request $r): Document
     {
-        \App\Moduli\Krste::vrati($d, $r->user());
+        Krste::vrati($d, $r->user());
 
         return $d->fresh();
     }

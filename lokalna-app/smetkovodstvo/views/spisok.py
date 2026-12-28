@@ -176,8 +176,8 @@ class ListScreen(Screen):
         """🖨 Печати · ⬇ Excel — ист ред и иста ширина на копче на секој документ."""
         self.grupa_kopcinja(red, self.kopcinja_dokument(), widgets.sirina_kopce("🖨 Печати", "⬇ Excel"))
 
-    def grupa_kopcinja(self, red, kopcinja: list, sirina: int = 0) -> None:
-        widgets.grupa_kopcinja(red, kopcinja, sirina)
+    def grupa_kopcinja(self, red, kopcinja: list, sirina: int = 0) -> list:
+        return widgets.grupa_kopcinja(red, kopcinja, sirina)
 
     # ── содржина на избраниот документ (долниот дел) ───────────────────────
 
@@ -316,6 +316,11 @@ class ListScreen(Screen):
     def _po_zapis(self, res: dict) -> None:
         """По успешно запишување: списокот се влече одново, за да е точен."""
         poraka = (res or {}).get("message") or "Зачувано."
+        self.load_so(poraka)
+
+    def load_so(self, poraka: str) -> None:
+        """Освежи, а пораката да остане — инаку по миг ја гази „Списокот е освежен“."""
+        self._poraka = poraka
         self.load()
         self.status(poraka)
 
@@ -394,4 +399,5 @@ class ListScreen(Screen):
         # Периодот во резимето („2026-01-01 — 2026-12-31“) како на веб: дд.мм.гггг.
         self.rezime.configure(text=widgets.datumi_vo_tekst(self.opis_rezime(meta)))
         if not getattr(self, "_tivok_prikaz", False):
-            self.status("Списокот е освежен.")
+            self.status(getattr(self, "_poraka", "") or "Списокот е освежен.")
+        self._poraka = ""

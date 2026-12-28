@@ -23,6 +23,8 @@ from ..ui.datum_pole import DatumPole
 from .spisok import ListScreen
 
 F = widgets.Field
+KNIZI, KNIZENO = "✔ Прокнижи", "✔ Прокнижено"
+STORNO, OTKAZI = "↩ Сторно", "↶ Раскнижи"
 VALUTI = ["MKD", "EUR", "USD", "CHF", "GBP"]
 
 
@@ -162,6 +164,7 @@ class Spisok(ListScreen):
         if self._izberi is not None:
             self.tabela.select_id(self._izberi)
             self._izberi = None
+        self._sostojba_kopcinja()
 
     def zapis(self) -> dict | None:
         """Избраниот запис како што дошол од серверот."""
@@ -197,18 +200,44 @@ class Spisok(ListScreen):
         if self.so_knizenje:
             k = [("👁 Контирање", self.kontiranje, "Што ќе се книжи — конта, износи и ДДВ, без да се запише.")]
             if self.moze_pisuva:
-                k += [("✔ Прокнижи", self.proknizi, "Го книжи избраниот. По книжењето се менува само со сторно."),
-                      ("✔✔ Прокнижи сите", self.proknizi_site, "Сите непрокнижени што се прикажани во списокот.")] \
-                    if self.zbirno_knizenje() else [("✔ Прокнижи", self.proknizi, "Го книжи избраниот. По книжењето се менува само со сторно.")]
-            self.grupa_kopcinja(red, k)
+                k.append((KNIZI, self.proknizi, "Го книжи избраниот. По книжењето се менува само со сторно."))
+                if self.zbirno_knizenje():
+                    k.append(("✔✔ Прокнижи сите", self.proknizi_site, "Сите непрокнижени што се прикажани во списокот."))
+            k = self.grupa_kopcinja(red, k, widgets.sirina_kopce(*(x[0] for x in k), KNIZENO))
+            if self.moze_pisuva:
+                self.kopce_knizi(k[1])
             n = [("📖 Налог", self.otvori_nalog, "Темелникот настанат од овој запис.")]
             if self.window.smee("journal.write"):
-                n.append(("↩ Сторно", self.storno, "Црвено сторно на налогот; записот пак станува отворен за измена."))
-            self.grupa_kopcinja(red, n)
+                n.append((STORNO, self.storno, lambda: "Налогот се поништува и записот пак чека книжење; во Крсте се отклучува. Го има само во пробниот период."
+                          if self.window.krste_proben else "Црвено сторно на налогот; записот пак станува отворен за измена."))
+            n = self.grupa_kopcinja(red, n, widgets.sirina_kopce(OTKAZI))
+            if len(n) > 1:
+                self._storno_k = n[1]
+                n[1].najdolg = OTKAZI
         uste = self.posebni()
         if self.prilog:
             uste.append(("📎 Прилози", self.prilozi, "Скенирана фактура, договор, изјава… до овој запис."))
         self.grupa_kopcinja(red, uste)
+
+    def kopce_knizi(self, kopce) -> None:
+        """Копчето што кај прокнижен запис избледува и пишува „Прокнижено“."""
+        self._knizi_k, self._knizi_t = kopce, str(kopce.cget("text"))
+        kopce.najdolg = max(self._knizi_t, KNIZENO, key=len)
+
+    def build(self) -> None:
+        self._knizi_k = self._storno_k = None
+        super().build()
+        if self._knizi_k is not None or self._storno_k is not None:
+            self.tabela.tree.bind("<<TreeviewSelect>>", lambda _e: self._sostojba_kopcinja(), add="+")
+            self._sostojba_kopcinja()
+
+    def _sostojba_kopcinja(self) -> None:
+        z = self.zapis() or {}
+        knizen = z.get("status") in ("posted", "sent")
+        if self._knizi_k is not None:
+            self._knizi_k.configure(text=KNIZENO if knizen else self._knizi_t, state="disabled" if knizen else "normal")
+        if self._storno_k is not None:
+            self._storno_k.configure(text=OTKAZI if self.window.krste_proben else STORNO, state="normal" if z.get("entry") else "disabled")
 
     def posebni(self) -> list:
         """Посебните копчиња на екранот: [(натпис, команда, опис)]."""
@@ -252,14 +281,19 @@ class Spisok(ListScreen):
             otvori_nalog(self, z["entry"]["id"])
             return
         self.povik(f"{self.pateka}/{rid}/preview", {}, po=lambda r: (self.status(""), PregledKontiranje(
-            self, r.get("data", r), self.ime_zapis(z), knizi=(lambda: self.dejstvo("post", rid=rid)) if self.moze_pisuva else None)))
+            self, r.get("data", r), self.ime_zapis(z), knizi=(lambda: self.dejstvo("post", rid=rid, po=self._proknizen)) if self.moze_pisuva else None)))
 
     def proknizi(self) -> None:
         z = self.zapis()
         if z is None:
             self.status("Прво избери ред.")
             return
-        self.dejstvo("post", prashanje=f"Да се прокнижи „{self.ime_zapis(z)}“?\n\nПо книжењето се менува само со сторно.")
+        self.dejstvo("post", prashanje=f"Да се прокнижи „{self.ime_zapis(z)}“?\n\n" + (
+            "Додека трае пробниот период, може и да се раскнижи." if self.window.krste_proben else "По книжењето се менува само со сторно."), po=self._proknizen)
+
+    def _proknizen(self, r) -> None:
+        n = (((r or {}).get("data") or {}).get("entry") or {}).get("label")
+        self._po_zapis({**(r or {}), "message": f"Прокнижено — налог {n}." if n else "Прокнижено."})
 
     def proknizi_site(self) -> None:
         idja = [z["id"] for z in self._site.values() if z.get("status") in ("new", "checked")]
@@ -271,8 +305,7 @@ class Spisok(ListScreen):
             return
 
         def gotovo(r):
-            self.load()
-            self.status(r.get("message", ""))
+            self.load_so(r.get("message", ""))
             if r.get("errors"):
                 widgets.info(self.window, r["message"] + "\n\n" + "\n".join(f"• {e['label']}: {e['message']}" for e in r["errors"][:15]), "Непрокнижени")
 
@@ -291,6 +324,12 @@ class Spisok(ListScreen):
         z = self.zapis()
         if z is None or not z.get("entry"):
             self.status("Сторно има само прокнижен запис.")
+            return
+        if self.window.krste_proben:
+            if widgets.confirm(self.window, f"Да се раскнижи „{self.ime_zapis(z)}“?\n\nНалогот {z['entry']['label']} се сторнира, а записот пак чека книжење."
+                               + ("\nФактурата се отклучува во Крсте." if z.get("source") == "erp" else "")):
+                self.povik(f"journal/{z['entry']['id']}/storno", {"description": f"Раскнижено: {self.ime_zapis(z)}"[:500]},
+                           po=lambda _r: self.load_so("Раскнижено — пак чека книжење."))
             return
         storno_dijalog(self, z["entry"]["id"], z["entry"]["label"], z.get("date") or danes())
 

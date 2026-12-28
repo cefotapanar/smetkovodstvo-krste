@@ -13,7 +13,7 @@ from __future__ import annotations
 import datetime
 import json
 from pathlib import Path
-from tkinter import filedialog
+from tkinter import filedialog, ttk
 
 from ..api import Invalid
 from ..format import datum
@@ -26,6 +26,7 @@ F = widgets.Field
 
 STATUSI = [("", "Сите"), ("open", "За книжење"), ("posted", "Прокнижени")]
 MAGACIN = [("wholesale", "Магацин"), ("retail", "Продавница"), ("material", "Материјали")]
+PRESKOKNI, PAK = "✕ Прескокни", "↺ Пак за книжење"
 RED = ["code", "description", "account_id", "partner_id", "cost_center_id", "tax_code_id", "side", "stock", "match_line_id",
        "base", "vat", "cost", "shelf", "shelf_vat"]
 DDV = {"tax_code_id", "base", "vat"}
@@ -88,13 +89,15 @@ class Dokumenti(Spisok):
         if self.so_partner:
             k += [{"key": "partner", "text": "Клиент", "width": 270}, {"key": "due", "text": "Доспева", "width": 85}]
         return k + [{"key": "opis", "text": "Опис", "width": 200}, {"key": "iznos", "text": "Износ", "width": 125, "anchor": "e", "sort": "num"},
-                    {"key": "status", "text": "Состојба", "width": 110}, {"key": "nalog", "text": "Налог", "width": 110}, {"key": "izvor", "text": "Извор", "width": 60}]
+                    {"key": "status", "text": "Состојба", "width": 150}, {"key": "nalog", "text": "Налог", "width": 110}, {"key": "izvor", "text": "Извор", "width": 60}]
 
     def red(self, z):
         tag = {"new": "warn_row", "checked": "warn_row", "withdrawn": "neaktiven", "ignored": "neaktiven"}.get(z["status"])
+        if z.get("erp_note"):
+            tag = "bad_row"      # сменет или тргнат во Крсте по преземањето — не се книжи
         return {"id": z["id"], "date": z["date"], "number": z["number"] or "", "vid": z["kind_label"], "partner": (z.get("partner") or {}).get("name", ""), "due": z.get("due_date") or "",
                 "opis": z.get("description") or "", "iznos": den(z["total"]) + ("" if z["currency"] == "MKD" else f" {z['currency']}"), "iznos_raw": float(z["total"]),
-                "status": z["status_label"], "nalog": (z.get("entry") or {}).get("label", ""), "izvor": "рачно" if z["source"] == "manual" else "ЕРП", "_tags": (tag,) if tag else ()}
+                "status": z["status_label"] + (f" · {z['erp_note']}" if z.get("erp_note") else ""), "nalog": (z.get("entry") or {}).get("label", ""), "izvor": "рачно" if z["source"] == "manual" else "ЕРП", "_tags": (tag,) if tag else ()}
 
     def opis_rezime(self, meta):
         return f"{meta['total']} документи   ·   вкупно {den(meta.get('sum_total'))}"
@@ -380,6 +383,29 @@ class Sandace(Dokumenti):
         return [("↩ Врати во Крсте", lambda: self.dejstvo("return", prashanje="Документот да се врати во Крсте?\n\nПрокнижениот прво се сторнира. Во Крсте се отклучува и пак се нуди."),
                  "Го трга од книгите и го отклучува во Крсте."),
                 ("☑ Проверен", lambda: self.dejstvo("check"), "Прегледан од тебе, чека книжење."),
-                ("✕ Прескокни", lambda: self.dejstvo("ignore", prashanje="Документот да не се книжи тука?"), "На пр. веќе внесен рачно."),
-                ("↺ Пак за книжење", lambda: self.dejstvo("restore"), "Прескокнатиот пак чека книжење."),
-                ("⬇ Увези…", self.uvezi, "Документи од датотека, во обликот од KONEKTOR.md.")]
+                (PRESKOKNI, self.preskokni, "Документот не се книжи тука, на пр. веќе е внесен рачно. Прескокнатиот истото копче го враќа.")]
+
+    def preskokni(self) -> None:
+        if (self.zapis() or {}).get("status") == "ignored":
+            self.dejstvo("restore")
+        else:
+            self.dejstvo("ignore", prashanje="Документот да не се книжи тука?")
+
+    def grupa_kopcinja(self, red, kopcinja, sirina=0) -> list:
+        k = super().grupa_kopcinja(red, kopcinja, sirina)
+        for b in k:
+            if str(b.cget("text")) == PRESKOKNI:
+                self._preskokni_k, b.najdolg = b, PAK
+        return k
+
+    def _sostojba_kopcinja(self) -> None:
+        super()._sostojba_kopcinja()
+        if getattr(self, "_preskokni_k", None) is not None:
+            self._preskokni_k.configure(text=PAK if (self.zapis() or {}).get("status") == "ignored" else PRESKOKNI)
+
+    def filtri_lenta(self, lenta) -> None:
+        super().filtri_lenta(lenta)
+        if self.moze_pisuva:
+            b = ttk.Button(lenta, text="⬇ Од датотека…", command=self.uvezi)
+            b.pack(side="left", padx=(10, 0))
+            widgets.opis(b, "Документи од датотека, во обликот од KONEKTOR.md.")

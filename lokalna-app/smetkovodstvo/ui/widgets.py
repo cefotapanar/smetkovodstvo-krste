@@ -431,7 +431,7 @@ def zbij(red) -> None:
                 sega = int(w.cget("width"))
                 pocetni[w] = sega
                 if type(w) is ttk.Button:
-                    w.configure(width=min(sega, -(-font.measure(str(w.cget("text"))) // nula) + 1))
+                    w.configure(width=min(sega, -(-font.measure(getattr(w, "najdolg", "") or str(w.cget("text"))) // nula) + 1))
                 elif type(w) is ttk.Entry and sega > 12:
                     w.configure(width=max(12, int(sega * 0.7)))
             red.update_idletasks()
