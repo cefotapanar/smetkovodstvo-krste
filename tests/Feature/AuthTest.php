@@ -103,6 +103,18 @@ class AuthTest extends TestCase
         $this->withHeader('X-App-Version', '0.5.0')->getJson('/api/v1/ping')->assertOk();
     }
 
+    public function test_prestarata_aplikacija_moze_da_se_najavi_i_azhurira(): void
+    {
+        $u = $this->makeUser(['password' => bcrypt('Proba-lozinka-1')]);
+        config(['version.local_app_min' => '99.0.0', 'version.local_app' => '99.0.0']);
+        $star = $this->withHeader('X-App-Version', '1.1.2');
+        $t = $star->postJson('/api/v1/login', ['email' => $u->email, 'password' => 'Proba-lozinka-1', 'device_name' => 'PC'])->assertOk()->json('token');
+        $star->withHeader('Authorization', "Bearer $t")->getJson('/api/v1/app/update')->assertOk()->assertJsonPath('local_app', '99.0.0');
+        // 404 кога нема качен пакет; битно е да не е 426.
+        $this->assertNotSame(426, $star->getJson('/api/v1/app/package')->getStatusCode());
+        $star->getJson('/api/v1/me')->assertStatus(426);
+    }
+
     public function test_validacija_e_vo_ist_oblik_i_na_makedonski(): void
     {
         $this->postJson('/api/v1/login', ['device_name' => 'PC'])

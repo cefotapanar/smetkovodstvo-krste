@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Middleware\EnsureClientVersion;
 use App\Http\Controllers\Api\CatalogController;
 use App\Http\Controllers\Api\JournalController;
 use App\Http\Controllers\Api\LedgerController;
@@ -29,7 +30,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->name('api.v1.')->group(function () {
     Route::get('ping', [AuthController::class, 'ping'])->name('ping');
-    Route::post('login', [AuthController::class, 'login'])->name('login')->middleware('throttle:10,1');
+    Route::post('login', [AuthController::class, 'login'])->name('login')->middleware('throttle:10,1')->withoutMiddleware(EnsureClientVersion::class);
 
     // Објава на пакет од lokalna-app/build.py — со клуч, не со токен.
     Route::prefix('paketi/{app}')->whereIn('app', Paketi::APLIKACII)->middleware('throttle:paketi')->name('paketi.')->controller(PaketiController::class)->group(function () {
@@ -42,8 +43,12 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
     Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('me', [AuthController::class, 'me'])->name('me');
         Route::post('logout', [AuthController::class, 'logout'])->name('logout');
-        Route::get('app/update', [AppUpdateController::class, 'update'])->name('app.update');
-        Route::get('app/package', [AppUpdateController::class, 'package'])->name('app.package');
+        // ⚠ Без проверка на верзијата (и најавата): токму престарата апликација мора да може да се
+        // најави и да ја симне новата — со 426 тука, 1.1.2 остана без излез (28.12.2026).
+        Route::withoutMiddleware(EnsureClientVersion::class)->group(function () {
+            Route::get('app/update', [AppUpdateController::class, 'update'])->name('app.update');
+            Route::get('app/package', [AppUpdateController::class, 'package'])->name('app.package');
+        });
 
         // ── Во рамки на фирма (X-Firm) ──────────────────────────────────────
         Route::middleware('firm')->group(function () {
