@@ -16,6 +16,7 @@ use App\Models\JournalType;
 use App\Models\Partner;
 use App\Models\PartnerAccount;
 use App\Support\Smetka;
+use App\Support\Transliterator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -37,7 +38,7 @@ class CatalogController extends ApiController
             ->distinct()->pluck('journal_lines.account_id')->all());
 
         $rows = $all->map(fn (Account $a) => $this->account($a, $withChildren, $used))
-            ->when($q !== '', fn ($c) => $c->filter(fn ($r) => str_starts_with($r['code'], $q) || mb_stripos($r['name'], $q) !== false))
+            ->when($q !== '', fn ($c) => $c->filter(fn ($r) => str_starts_with($r['code'], $q) || str_contains(Transliterator::normalize($r['name']), Transliterator::normalize($q))))
             ->when($request->boolean('postable'), fn ($c) => $c->where('is_postable', true))
             ->when($request->boolean('active'), fn ($c) => $c->where('is_active', true))
             ->values();
@@ -89,7 +90,7 @@ class CatalogController extends ApiController
         $q = trim((string) $request->query('q'));
 
         $page = Partner::ofFirm()
-            ->when($q !== '', fn ($b) => $b->where(fn ($w) => $w->where('name', 'like', '%'.$q.'%')->orWhere('tax_id', 'like', $q.'%')))
+            ->baraj($q)
             ->orderBy('name')
             ->paginate(50);
 

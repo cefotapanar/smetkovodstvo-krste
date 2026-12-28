@@ -162,7 +162,7 @@
 
 | Рута | Дозвола | Што |
 |---|---|---|
-| `GET partners?q=&page=` | `partners` | 50 по страница, `meta: {page, per_page, total, last_page}` |
+| `GET partners?q=&page=` | `partners` | `q` — назив (кирилица или латиница), ЕДБ или телефон; 50 по страница, `meta: {page, per_page, total, last_page}` |
 | `POST partners` · `PUT partners/{id}` | `partners.write` | `name`*, `tax_id` (13 цифри, единствен во фирмата), `address`, `city`, `country` (2 букви; `XX` = странски, земјата не е внесена), `full_name`, `is_active` |
 | `DELETE partners/{id}` | `partners.write` | само без книжење |
 

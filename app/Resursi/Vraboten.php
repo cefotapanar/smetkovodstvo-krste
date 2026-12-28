@@ -4,6 +4,7 @@ namespace App\Resursi;
 
 use App\Models\Employee;
 use App\Models\User;
+use App\Support\Transliterator;
 use Illuminate\Validation\Rule;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -22,7 +23,7 @@ class Vraboten extends Resurs
 
     public function filter(Builder $q, Request $r): Builder
     {
-        return $q->when($r->query('status') === 'active', fn ($b) => $b->where('is_active', true))->when(trim((string) $r->query('q')), fn ($b, $v) => $b->where(fn ($w) => $w->where('name', 'like', "%$v%")->orWhere('embg', 'like', "$v%")))->orderBy('name');
+        return $q->when($r->query('status') === 'active', fn ($b) => $b->where('is_active', true))->when(trim((string) $r->query('q')), fn ($b, $v) => $b->where(fn ($w) => Transliterator::bara($w, $v, ['name'])->orWhere('embg', 'like', "$v%")))->orderBy('name');
     }
 
     public function rules(Request $r, ?Model $m): array

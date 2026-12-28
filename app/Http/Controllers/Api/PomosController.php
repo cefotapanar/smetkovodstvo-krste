@@ -25,6 +25,7 @@ use App\Moduli\Naplata;
 use App\Moduli\Obrasci;
 use App\Projekt\ProjectItem;
 use App\Support\Money;
+use App\Support\Transliterator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -42,7 +43,7 @@ class PomosController extends ApiController
         $q = trim((string) $r->query('q'));
         $firm = Firm::current();
         $a = Account::where('firm_id', $firm->id)->where('is_active', true)
-            ->when($q !== '', fn ($b) => ctype_digit($q) ? $b->where('code', 'like', $q.'%') : $b->where('name', 'like', "%$q%"))
+            ->when($q !== '', fn ($b) => ctype_digit($q) ? $b->where('code', 'like', $q.'%') : $b->where(fn ($w) => Transliterator::bara($w, $q, ['name'])))
             ->when($r->query('id'), fn ($b, $v) => $b->where('id', (int) $v))
             ->whereRaw('LENGTH(code) >= 3')
             ->orderBy('code')->get(['id', 'code', 'name', 'needs_partner', 'needs_cost_center']);
@@ -57,7 +58,7 @@ class PomosController extends ApiController
     {
         $q = trim((string) $r->query('q'));
 
-        return response()->json(['data' => Partner::ofFirm()->where('is_active', true)->when($q !== '', fn ($b) => $b->where(fn ($w) => $w->where('name', 'like', "%$q%")->orWhere('tax_id', 'like', "$q%")))
+        return response()->json(['data' => Partner::ofFirm()->where('is_active', true)->baraj($q)
             ->orderBy('name')->limit(60)->get()->map(fn ($p) => ['id' => $p->id, 'name' => $p->name, 'tax_id' => $p->tax_id, 'city' => $p->city, 'payment_days' => $p->payment_days, 'country' => $p->country])->all()]);
     }
 

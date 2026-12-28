@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToFirm;
+use App\Models\Concerns\ImaPrebaruvanje;
+use App\Support\Transliterator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
@@ -10,6 +12,7 @@ use Illuminate\Database\Eloquent\Model;
 class ErpRecord extends Model
 {
     use BelongsToFirm;
+    use ImaPrebaruvanje;
 
     protected $guarded = [];
 
@@ -26,5 +29,16 @@ class ErpRecord extends Model
             'changed'  => $q->whereNotNull('local_id')->where('gone', false)->where(fn ($w) => $w->whereNull('imported_hash')->orWhereColumn('imported_hash', '!=', 'hash')),
             'imported' => $q->whereNotNull('local_id')->where(fn ($w) => $w->where('gone', true)->orWhereColumn('imported_hash', 'hash')),
         };
+    }
+
+    public function zaPrebaruvanje(): string
+    {
+        return self::tekst((string) $this->label, (array) $this->data);
+    }
+
+    /** Посебно, зашто `Krste::zapishi` новите ги внесува со `insert()`. */
+    public static function tekst(string $label, array $d): string
+    {
+        return Transliterator::kolona($label, $d['code'] ?? null, $d['tax_id'] ?? null, $d['barcode'] ?? null, $d['phone'] ?? null);
     }
 }

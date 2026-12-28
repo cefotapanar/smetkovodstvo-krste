@@ -20,6 +20,7 @@ from collections.abc import Callable
 from tkinter import ttk
 
 from . import theme
+from .pismo import normalno
 
 #: Колку клиенти во списокот. Повеќе не се чита — се куца уште една буква.
 NAJMNOGU = 15
@@ -317,7 +318,8 @@ class KontoPole(KlientPole):
         if t[:1].isdigit():
             t = t.split(" ")[0]
             return [k for k in site if k["code"].startswith(t)]
-        return [k for k in site if t in k["name"].lower()]
+        t = normalno(t)
+        return [k for k in site if t in normalno(k["name"])]
 
     def _kucanje(self, event) -> None:
         if event.keysym in _NAVIGACIJA or str(self.cget("state")) == "disabled":

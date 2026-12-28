@@ -6,6 +6,7 @@ use App\Exceptions\DocumentLocked;
 use App\Models\PaymentOrder;
 use App\Models\User;
 use App\Moduli\Nalozi;
+use App\Support\Transliterator;
 use Illuminate\Validation\Rule;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -29,7 +30,7 @@ class NalogZaPlakanje extends Resurs
     public function filter(Builder $q, Request $r): Builder
     {
         return $this->period($q, $r)->when($r->query('status'), fn ($b, $v) => $b->where('status', $v === 'open' ? 'new' : $v))->when($r->query('form'), fn ($b, $v) => $b->where('form', $v))
-            ->when(trim((string) $r->query('q')), fn ($b, $v) => $b->where(fn ($w) => $w->where('recipient', 'like', "%$v%")->orWhere('purpose', 'like', "%$v%")))->orderByDesc('date')->orderByDesc('id');
+            ->when(trim((string) $r->query('q')), fn ($b, $v) => $b->where(fn ($w) => Transliterator::bara($w, $v, ['recipient', 'purpose'])))->orderByDesc('date')->orderByDesc('id');
     }
 
     public function rules(Request $r, ?Model $m): array

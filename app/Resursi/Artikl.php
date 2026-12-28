@@ -20,7 +20,7 @@ class Artikl extends Resurs
     public function filter(Builder $q, Request $r): Builder
     {
         return $q->when($r->query('kind'), fn ($b, $v) => $b->where('kind', $v))
-            ->when(trim((string) $r->query('q')), fn ($b, $v) => $b->where(fn ($w) => $w->where('name', 'like', "%$v%")->orWhere('code', 'like', "%$v%")->orWhere('barcode', $v)))
+            ->baraj((string) $r->query('q'))
             ->orderBy('name')->orderBy('id');
     }
 

@@ -11,6 +11,7 @@ use App\Moduli\Knizi;
 use App\Moduli\Kontiranje;
 use App\Moduli\Vidovi;
 use App\Support\Money;
+use App\Support\Transliterator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -46,8 +47,8 @@ class Dokument extends Resurs
         return $q->when($r->query('kind'), fn ($b, $v) => $b->where('kind', $v))
             ->when($r->query('status'), fn ($b, $v) => $v === 'open' ? $b->whereIn('status', ['new', 'checked']) : $b->where('status', $v))
             ->when($r->query('partner_id'), fn ($b, $v) => $b->where('partner_id', (int) $v))
-            ->when(trim((string) $r->query('q')), fn ($b, $v) => $b->where(fn ($w) => $w->where('number', 'like', "%$v%")
-                ->orWhere('description', 'like', "%$v%")->orWhereHas('partner', fn ($p) => $p->where('name', 'like', "%$v%"))))
+            ->when(trim((string) $r->query('q')), fn ($b, $v) => $b->where(fn ($w) => Transliterator::bara($w, $v, ['number', 'description'])
+                ->orWhereHas('partner', fn ($p) => $p->baraj($v))))
             ->orderByDesc('date')->orderByDesc('id');
     }
 

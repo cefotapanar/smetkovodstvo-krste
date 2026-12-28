@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Moduli\Blagajna;
 use App\Moduli\Knizi;
 use App\Support\Money;
+use App\Support\Transliterator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -32,7 +33,7 @@ class BlagajnickiNalog extends Resurs
         return $this->period($q, $r)->when($r->query('cash_desk_id'), fn ($b, $v) => $b->where('cash_desk_id', (int) $v))
             ->when($r->query('status'), fn ($b, $v) => $b->where('status', $v === 'open' ? 'new' : $v))
             ->when($r->query('direction'), fn ($b, $v) => $b->where('direction', $v))
-            ->when(trim((string) $r->query('q')), fn ($b, $v) => $b->where(fn ($w) => $w->where('description', 'like', "%$v%")->orWhere('person', 'like', "%$v%")->orWhere('number', $v)))
+            ->when(trim((string) $r->query('q')), fn ($b, $v) => $b->where(fn ($w) => Transliterator::bara($w, $v, ['description', 'person'])->orWhere('number', $v)))
             ->orderByDesc('date')->orderByDesc('id');
     }
 

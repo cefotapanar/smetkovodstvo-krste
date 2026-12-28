@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Moduli\Banka;
 use App\Moduli\Knizi;
 use App\Support\Money;
+use App\Support\Transliterator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -33,7 +34,7 @@ class Izvod extends Resurs
         return $this->period($q, $r)->when($r->query('bank_account_id'), fn ($b, $v) => $b->where('bank_account_id', (int) $v))
             ->when($r->query('status'), fn ($b, $v) => $b->where('status', $v === 'open' ? 'new' : $v))
             ->when(trim((string) $r->query('q')), fn ($b, $v) => $b->where(fn ($w) => $w->where('number', $v)
-                ->orWhereHas('rows', fn ($x) => $x->where('purpose', 'like', "%$v%")->orWhere('cp_name', 'like', "%$v%"))))
+                ->orWhereHas('rows', fn ($x) => $x->where(fn ($y) => Transliterator::bara($y, $v, ['purpose', 'cp_name'])))))
             ->orderByDesc('date')->orderByDesc('id');
     }
 

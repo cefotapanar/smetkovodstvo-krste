@@ -10,6 +10,7 @@ use App\Models\FixedAsset;
 use App\Models\User;
 use App\Moduli\Amortizacija;
 use App\Support\Money;
+use App\Support\Transliterator;
 use Illuminate\Validation\Rule;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -36,7 +37,7 @@ class Sredstvo extends Resurs
     public function filter(Builder $q, Request $r): Builder
     {
         return $q->when($r->query('status'), fn ($b, $v) => $b->where('status', $v))->when($r->query('account_id'), fn ($b, $v) => $b->where('account_id', (int) $v))
-            ->when(trim((string) $r->query('q')), fn ($b, $v) => $b->where(fn ($w) => $w->where('name', 'like', "%$v%")->orWhere('inv_no', 'like', "%$v%")->orWhere('serial_no', 'like', "%$v%")->orWhere('person', 'like', "%$v%")))->orderBy('inv_no');
+            ->when(trim((string) $r->query('q')), fn ($b, $v) => $b->where(fn ($w) => Transliterator::bara($w, $v, ['name', 'inv_no', 'serial_no', 'person'])))->orderBy('inv_no');
     }
 
     public function filters(Request $r): array

@@ -11,6 +11,7 @@ use App\Models\AuditLog;
 use App\Models\Firm;
 use App\Models\JournalEntry;
 use App\Support\Money;
+use App\Support\Transliterator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -36,8 +37,8 @@ class JournalController extends ApiController
             ->when($request->query('type'), fn ($b, $t) => $b->where('journal_type_id', $t))
             ->when($request->query('from'), fn ($b, $d) => $b->where('date', '>=', $d))
             ->when($request->query('to'), fn ($b, $d) => $b->where('date', '<=', $d))
-            ->when($q !== '', fn ($b) => $b->where(fn ($w) => $w->where('description', 'like', '%'.$q.'%')
-                ->orWhereHas('lines', fn ($l) => $l->where('doc_number', 'like', '%'.$q.'%'))))
+            ->when($q !== '', fn ($b) => $b->where(fn ($w) => Transliterator::bara($w, $q, ['description'])
+                ->orWhereHas('lines', fn ($l) => $l->where(fn ($x) => Transliterator::bara($x, $q, ['doc_number'])))))
             ->orderByDesc('date')->orderByDesc('id')
             ->paginate(50);
 

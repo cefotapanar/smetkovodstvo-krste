@@ -92,10 +92,10 @@ class SistemModuliTest extends TestCase
             $this->getJson('/api/v1/paketi/smetkovodstvo')->assertForbidden();
             $this->getJson('/api/v1/paketi/smetkovodstvo', ['X-Paketi-Kluc' => 'pogresen'])->assertForbidden();
             [$f, $u] = $this->ledgerFirm();
-            $kachi('1.1.0');
-            // Понов од најавениот — уште не се нуди.
+            $kachi('99.0.0');
+            // Понов од најавениот — уште не се нуди. (99: резервата е вистинскиот локален пакет, не смее да се поклопи.)
             $ima = (bool) $this->as($u)->getJson('/api/v1/app/update')->assertOk()->json('available');
-            $this->assertFalse($ima && $this->as($u)->getJson('/api/v1/app/update')->json('version') === '1.1.0');
+            $this->assertFalse($ima && $this->as($u)->getJson('/api/v1/app/update')->json('version') === '99.0.0');
             $kachi('1.0.0');
             $this->as($u)->getJson('/api/v1/app/update')->assertJsonPath('version', '1.0.0')->assertJsonPath('notes.0', 'Прва');
             $this->assertSame($telo, file_get_contents($this->as($u)->get('/api/v1/app/package')->assertOk()->baseResponse->getFile()->getPathname()));

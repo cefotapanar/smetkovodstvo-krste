@@ -145,7 +145,7 @@ final class Krste
             $e = $ima->get($id);
             if ($e === null) {
                 $novi[] = ['firm_id' => $f->id, 'kind' => $vid, 'external_id' => $id, 'label' => mb_substr((string) $r['name'], 0, 255), 'data' => json_encode($r, JSON_UNESCAPED_UNICODE),
-                    'hash' => $h, 'offered' => $koristen || $vekje, 'created_at' => now(), 'updated_at' => now()];
+                    'search' => ErpRecord::tekst((string) $r['name'], $r), 'hash' => $h, 'offered' => $koristen || $vekje, 'created_at' => now(), 'updated_at' => now()];
             } elseif ($e->hash !== $h || $e->gone || ($koristen && ! $e->offered)) {
                 $e->update(['data' => $r, 'hash' => $h, 'label' => mb_substr((string) $r['name'], 0, 255), 'gone' => false, 'offered' => $e->offered || $koristen]);
             }
