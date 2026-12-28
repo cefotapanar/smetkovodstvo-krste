@@ -174,6 +174,15 @@ def _prikaz_datum(v):
     return v
 
 
+#: Колони со туѓ текст. ⚠ Број на фактура знае да личи на датум: „3433-10-26“ не е 26.10.3433.
+_SUROVI = {"number", "own_number", "doc", "doc_number", "label", "opis", "description", "name", "broj"}
+
+
+def _kelija(kolona: dict, red: dict):
+    v = red.get(kolona["key"], "")
+    return v if kolona.get("surovo") or kolona["key"] in _SUROVI else _prikaz_datum(v)
+
+
 def datumi_vo_tekst(tekst: str) -> str:
     """Секој ISO датум во реченица → дд.мм.гггг (резиме под листите)."""
     return re.sub(r"\b(\d{4})-(\d{2})-(\d{2})\b", lambda m: f"{m[3]}.{m[2]}.{m[1]}", str(tekst or ""))
@@ -439,11 +448,22 @@ def zbij(red) -> None:
                 for w in list(pocetni):
                     if isinstance(w, ttk.Entry) and type(w) is not ttk.Entry and pocetni[w] > 12:
                         w.configure(width=max(9, int(pocetni[w] * 0.65)))
+                red.update_idletasks()
+            if red.winfo_reqwidth() > ima:      # последно: линиите меѓу групите поблиску, копчињата без вишок
+                for d in red.winfo_children():
+                    if type(d) is ttk.Separator:
+                        d.pack_configure(padx=4)
+                for w in pocetni:
+                    if type(w) is ttk.Button:
+                        w.configure(width=int(w.cget("width")) - 1)
         elif sostojba["zbien"] and ima >= sostojba["treba"]:
             sostojba["zbien"] = False
             for w, sirina in pocetni.items():
                 if w.winfo_exists():
                     w.configure(width=sirina)
+            for d in red.winfo_children():
+                if type(d) is ttk.Separator:
+                    d.pack_configure(padx=10)
             pocetni.clear()
 
     def zakazhi(_e=None):
@@ -739,7 +759,7 @@ class DataTable(ttk.Frame):
                 if tags is not None:
                     r["_tags"] = tuple(tags)
                 if self.tree.exists(str(rec_id)):
-                    self.tree.item(str(rec_id), values=[_prikaz_datum(r.get(c["key"], "")) for c in self.columns])
+                    self.tree.item(str(rec_id), values=[_kelija(c, r) for c in self.columns])
                     if tags is not None:
                         pruga = ("odd",) if "odd" in self.tree.item(str(rec_id), "tags") else ()
                         self.tree.item(str(rec_id), tags=pruga + tuple(tags))
@@ -769,7 +789,7 @@ class DataTable(ttk.Frame):
             iid = str(row.get("id", index))
             deca = row.get("_deca") or ()
             otvoren = bool(deca) and iid in self._otvoreni
-            vrednosti = [_prikaz_datum(row.get(c["key"], "")) for c in self.columns]
+            vrednosti = [_kelija(c, row) for c in self.columns]
             if deca:
                 vrednosti = [("⊟" if otvoren else "⊞") if c["key"] == "razv" else v
                              for c, v in zip(self.columns, vrednosti)]
@@ -784,7 +804,7 @@ class DataTable(ttk.Frame):
             )
             for dete in deca:
                 self.tree.insert(iid, "end", iid=str(dete["id"]),
-                                 values=[_prikaz_datum(dete.get(c["key"], "")) for c in self.columns],
+                                 values=[_kelija(c, dete) for c in self.columns],
                                  tags=("dete",) + tuple(dete.get("_tags", ())))
 
     def sort_by(self, key: str) -> None:

@@ -268,10 +268,10 @@
 | Клуч | Дозвола | Дејства врз запис | Дејства без запис |
 |---|---|---|---|
 | `invoices-out` | `invoices` | `preview` · `post` · `check` · `ignore` · `restore` | `preview` · `post` |
-| `invoices-in` | `invoices` | исто | исто |
+| `invoices-in` | `invoices` | исто + `arrange` (само од Крсте) | исто |
 | `stock-docs` | `stock_docs` | исто | исто |
 | `settlements` | `settlements` | исто | исто |
-| `inbox` | `inbox` | исто (сите видови што чекаат) | исто |
+| `inbox` | `inbox` | исто (сите видови што чекаат) + `return` · `arrange` | исто |
 | `bank-accounts` | `bank` | — | — |
 | `bank-statements` | `bank` | `preview` · `post` | `import` (MT940) |
 | `bank-rules` | `bank` | — | — |
@@ -339,7 +339,7 @@
 
 ### 3.15 Преземање од Управник КРСТЕ 🏢
 
-Видови: `customer`, `item` (дозвола `partners`) и документите `sales_invoice` (дозвола `inbox`) — договорот со ЕРП-от е во `KONEKTOR.md`.
+Видови: `customer`, `item` (дозвола `partners`) и документите `sales_invoice`, `purchase_invoice` (дозвола `inbox`) — договорот со ЕРП-от е во `KONEKTOR.md`.
 
 Сметководството влече од `GET {ерп}/api/v1/smetkovodstvo/*` со клуч; ништо не влегува без `import`.
 
@@ -352,6 +352,8 @@
 | `POST krste/{вид}/import` | `partners.write` | `{ status, ids? }` → `{ message, imported, errors: [{ label, message }] }`; без `ids` — сите во таа состојба |
 | `POST krste/{вид}/skip` | `partners.write` | `{ ids, skip }` |
 | `GET krste/sales_invoice` · `POST …/import` · `…/skip` | `inbox` · `inbox.write` | ист облик; увезена фактура чека во `r/inbox`; во ЕРП-от се заклучува дури со `r/inbox/{id}/post` (409 кога е сменета, тргната или Крсте не одговара). Редот во `r/inbox` носи `erp_note` |
+| `GET krste/purchase_invoice` … | `inbox` · `inbox.write` | исто; одбива без број од добавувачот и девизна од домашен добавувач. Курсот е НБРСМ, оној од ЕРП-от е во `data.erp_rate` |
+| `POST r/inbox/{id}/arrange` (и `r/invoices-in/…`) | `….write` | „Распореди“: `{tax_date?, rows: [{id, code, account_id?, cost_center_id?, tax_code_id}]}`; износите не се менуваат, кај `С`/`А` шифра ДДВ-то го пресметува серверот. Редот во списокот носи `unset` (колку ставки чекаат) и `foreign`; филтер `origin=domestic\|foreign` |
 | `POST r/inbox/{id}/return` | `inbox.write` | назад во ЕРП-от: прокнижениот се сторнира, таму се отклучува; 409 кога ЕРП-от одбие |
 
 `status`: `new` (со документ во Крсте, или создаден по првото преземање), `changed`, `rest` (без ниеден документ),

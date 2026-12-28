@@ -3,8 +3,8 @@
 Заедничкото за сите прегледи на `r/<ресурс>` (API.md → „Ресурси“).
 
 Екранот кажува само: колони, филтри, форма и дејства. Книжењето е исто насекаде —
-„👁 Контирање“ покажува што ќе се книжи, „✔ Прокнижи“ книжи, „📖 Налог“ го отвора
-темелникот, „↩ Сторно“ го поништува со црвено сторно и изворот пак станува отворен.
+„👁 Контирање“ покажува што ќе се книжи, „✔ Прокнижи“ книжи, „📖 Налог“ го отвора темелникот.
+Кај прокнижен запис ИСТОТО копче го поништува: „↶ Раскнижи“ во пробниот период, инаку „↩ Сторно“.
 Серверот го одлучува сето тоа; апликацијата не пресметува ниту едно конто.
 """
 
@@ -200,44 +200,52 @@ class Spisok(ListScreen):
         if self.so_knizenje:
             k = [("👁 Контирање", self.kontiranje, "Што ќе се книжи — конта, износи и ДДВ, без да се запише.")]
             if self.moze_pisuva:
-                k.append((KNIZI, self.proknizi, "Го книжи избраниот. По книжењето се менува само со сторно."))
+                k.append((KNIZI, self.proknizi, self.opis_knizi))
                 if self.zbirno_knizenje():
                     k.append(("✔✔ Прокнижи сите", self.proknizi_site, "Сите непрокнижени што се прикажани во списокот."))
+            k.append(("📖 Налог", self.otvori_nalog, "Темелникот настанат од овој запис."))
             k = self.grupa_kopcinja(red, k, widgets.sirina_kopce(*(x[0] for x in k), KNIZENO))
             if self.moze_pisuva:
                 self.kopce_knizi(k[1])
-            n = [("📖 Налог", self.otvori_nalog, "Темелникот настанат од овој запис.")]
-            if self.window.smee("journal.write"):
-                n.append((STORNO, self.storno, lambda: "Налогот се поништува и записот пак чека книжење; во Крсте се отклучува. Го има само во пробниот период."
-                          if self.window.krste_proben else "Црвено сторно на налогот; записот пак станува отворен за измена."))
-            n = self.grupa_kopcinja(red, n, widgets.sirina_kopce(OTKAZI))
-            if len(n) > 1:
-                self._storno_k = n[1]
-                n[1].najdolg = OTKAZI
         uste = self.posebni()
         if self.prilog:
             uste.append(("📎 Прилози", self.prilozi, "Скенирана фактура, договор, изјава… до овој запис."))
         self.grupa_kopcinja(red, uste)
 
     def kopce_knizi(self, kopce) -> None:
-        """Копчето што кај прокнижен запис избледува и пишува „Прокнижено“."""
+        """Едно копче на едно место: книжи, а кај прокнижен запис го поништува книжењето."""
         self._knizi_k, self._knizi_t = kopce, str(kopce.cget("text"))
         kopce.najdolg = max(self._knizi_t, KNIZENO, key=len)
+        kopce.configure(command=lambda: self.storno() if self._knizen() else self.proknizi())
+
+    def _knizen(self) -> bool:
+        return (self.zapis() or {}).get("status") in ("posted", "sent")
+
+    def ponisti_tekst(self, z: dict) -> str:
+        """Натписот кај прокнижен запис; празно = не може да се поништи (или нема дозвола)."""
+        return (OTKAZI if self.window.krste_proben else STORNO) if z.get("entry") else ""
+
+    def opis_knizi(self) -> str:
+        if not self._knizen():
+            return "Го книжи избраниот." + (" Додека трае пробниот период, истото копче потоа го раскнижува." if self.window.krste_proben else " По книжењето се менува само со сторно.")
+        return "Налогот се поништува и записот пак чека книжење; во Крсте се отклучува. Го има само во пробниот период." \
+            if self.window.krste_proben else "Црвено сторно на налогот; записот пак станува отворен за измена."
 
     def build(self) -> None:
-        self._knizi_k = self._storno_k = None
+        self._knizi_k = None
         super().build()
-        if self._knizi_k is not None or self._storno_k is not None:
+        if self._knizi_k is not None:
             self.tabela.tree.bind("<<TreeviewSelect>>", lambda _e: self._sostojba_kopcinja(), add="+")
             self._sostojba_kopcinja()
 
     def _sostojba_kopcinja(self) -> None:
-        z = self.zapis() or {}
-        knizen = z.get("status") in ("posted", "sent")
-        if self._knizi_k is not None:
-            self._knizi_k.configure(text=KNIZENO if knizen else self._knizi_t, state="disabled" if knizen else "normal")
-        if self._storno_k is not None:
-            self._storno_k.configure(text=OTKAZI if self.window.krste_proben else STORNO, state="normal" if z.get("entry") else "disabled")
+        if self._knizi_k is None:
+            return
+        if not self._knizen():
+            self._knizi_k.configure(text=self._knizi_t, state="normal", style="TButton")
+            return
+        t = self.ponisti_tekst(self.zapis()) if self.window.smee("journal.write") else ""
+        self._knizi_k.configure(text=t or KNIZENO, state="normal" if t else "disabled", style="Opasno.TButton" if t else "TButton")
 
     def posebni(self) -> list:
         """Посебните копчиња на екранот: [(натпис, команда, опис)]."""
@@ -280,8 +288,11 @@ class Spisok(ListScreen):
         if z.get("entry"):
             otvori_nalog(self, z["entry"]["id"])
             return
+        self.kontiraj_id(rid, self.ime_zapis(z))
+
+    def kontiraj_id(self, rid, ime: str) -> None:
         self.povik(f"{self.pateka}/{rid}/preview", {}, po=lambda r: (self.status(""), PregledKontiranje(
-            self, r.get("data", r), self.ime_zapis(z), knizi=(lambda: self.dejstvo("post", rid=rid, po=self._proknizen)) if self.moze_pisuva else None)))
+            self, r.get("data", r), ime, knizi=(lambda: self.dejstvo("post", rid=rid, po=self._proknizen)) if self.moze_pisuva else None)))
 
     def proknizi(self) -> None:
         z = self.zapis()

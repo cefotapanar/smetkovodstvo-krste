@@ -78,7 +78,7 @@ class Plati(Spisok):
                 "zbir": [("Бруто", den(d["gross"])), ("Придонеси", den(d["contributions"])), ("Данок", den(d["tax"])), ("НЕТО", den(d["net"]))]}
 
     def posebni(self):
-        k = [("📄 Платни листи", lambda: self._izv("listici"), "По една за секој вработен (задолжителна по Законот за работни односи)."), ("📄 Исплата", lambda: self._izv("plata-isplata"), None),
+        k = [("📄 Листи", lambda: self._izv("listici"), "Платни листи — по една за секој вработен (задолжителна по Законот за работни односи)."), ("📄 Исплата", lambda: self._izv("plata-isplata"), None),
              ("⬇ МПИН", self.mpin, "Датотека за е-даноци — провери ја на порталот пред поднесување.")]
         if self.window.smee("payment_orders.write"):
             k.append(("💸 Плаќање", self.nalozi, "Нето плати, придонеси и данок како ПП30/ПП53."))

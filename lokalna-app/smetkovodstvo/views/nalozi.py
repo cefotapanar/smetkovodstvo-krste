@@ -12,7 +12,7 @@ from ..format import datum
 from ..ui import widgets
 from ..ui.stavki import Kolona, Stavki, za_server
 from .forma import RecordDialog
-from .osnova import KNIZENO, KNIZI, KOL_KNIZENJE, OtvoreniStavki, Spisok, den, id_, iznos, otvori_nalog, storno_dijalog
+from .osnova import KNIZENO, KNIZI, KOL_KNIZENJE, STORNO, OtvoreniStavki, Spisok, den, id_, iznos, otvori_nalog, storno_dijalog
 
 F = widgets.Field
 
@@ -163,8 +163,7 @@ class Screen(Spisok):
         self.grupa_dokument(red)
         k = []
         if self.moze_pisuva:
-            k = [(KNIZI, self.proknizi, "Добива број и повеќе не се менува — само сторно."),
-                 ("↩ Сторно", self.storno, "Црвено сторно: ист налог со минус."),
+            k = [(KNIZI, self.proknizi, lambda: "Црвено сторно: ист налог со минус." if self._knizen() else "Добива број и повеќе не се менува — само сторно."),
                  ("⎘ Копирај", self.kopiraj, "Нов нацрт со истите ставки.")]
         k = self.grupa_kopcinja(red, k, widgets.sirina_kopce(KNIZENO))
         if k:
@@ -178,6 +177,10 @@ class Screen(Spisok):
             return
         if widgets.confirm(self.window, f"Да се прокнижи „{z['label']}“ од {datum(z['date'])}, {den(z['total_debit'])}?\n\nПо книжењето се менува само со сторно."):
             self.povik(f"journal/{z['id']}/post")
+
+    def ponisti_tekst(self, z: dict) -> str:
+        # Налогот останува во книгите и по сторното — затоа тука никогаш „Раскнижи“.
+        return "" if z.get("stornoed_by_id") or z.get("storno_of_id") else STORNO
 
     def storno(self) -> None:
         z = self.zapis()

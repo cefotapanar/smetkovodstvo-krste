@@ -98,11 +98,17 @@ class Screen(Spisok):
     def red_dejstva(self, red) -> None:
         self.grupa_dokument(red)
         if self.moze_pisuva:
-            self.kopce_knizi(self.grupa_kopcinja(red, [("✔ Прокнижи ден", self.proknizi_den, "Сите непрокнижени на благајната за денот на избраната — во еден налог.")])[0])
-        self.grupa_kopcinja(red, [("📖 Налог", self.otvori_nalog, None)] + ([("↩ Сторно", self.storno, "Налогот за денот се сторнира; уплатниците пак се менуваат.")] if self.window.smee("journal.write") else []))
+            self.kopce_knizi(self.grupa_kopcinja(red, [("✔ Прокнижи ден", self.proknizi, lambda: "Налогот за денот се поништува; уплатниците пак се менуваат." if self._knizen()
+                                                          else "Сите непрокнижени на благајната за денот на избраната — во еден налог."), ("📖 Налог", self.otvori_nalog, None)])[0])
+        else:
+            self.grupa_kopcinja(red, [("📖 Налог", self.otvori_nalog, None)])
         self.grupa_kopcinja(red, [("📔 Дневник", self.dnevnik, "Благајнички дневник (извештај) за еден ден."), ("📎 Прилози", self.prilozi, None)])
 
-    def proknizi_den(self) -> None:
+    def ponisti_tekst(self, z: dict) -> str:
+        t = super().ponisti_tekst(z)
+        return t and t + " ден"
+
+    def proknizi(self) -> None:
         z = self.zapis()
         if z is None or z["status"] == "posted":
             self.status("Избери непрокнижена — се книжи целиот нејзин ден.")

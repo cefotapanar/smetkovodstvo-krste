@@ -27,6 +27,17 @@ final class Kursevi
         return $r === null ? null : (float) $r;
     }
 
+    /** Денот го нема во листата → се зема од НБРСМ. Паднат сервис не фрла: повикувачот кажува дека нема курс. */
+    public static function zaIliPovlechi(string $valuta, string $datum): ?float
+    {
+        $ima = ExchangeRate::where('currency', $valuta)->where('date', $datum)->exists();
+        if (! $ima && $datum <= now()->toDateString()) {
+            rescue(fn () => self::povlechi($datum, $datum), report: false);
+        }
+
+        return self::za($valuta, $datum);
+    }
+
     public static function povlechi(string $od, string $do): int
     {
         $resp = Http::timeout(25)->get(self::URL, [

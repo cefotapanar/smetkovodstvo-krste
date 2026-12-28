@@ -48,6 +48,9 @@ final class Sandace
             }
             $partner = isset($d['partner']) ? self::partner($firm, $d['partner']) : null;
             $rows = array_map(fn ($r, $i) => self::red($firm, $r, $i + 1), array_values($d['rows']), array_keys(array_values($d['rows'])));
+            if ($d['kind'] === 'purchase_invoice') {
+                $rows = Raspored::dopolni($firm->id, $partner?->id, $star, $rows);
+            }
 
             $doc = Dokumenti::save($firm, $user, [
                 'kind' => $d['kind'], 'source' => 'erp', 'external_id' => (string) $d['external_id'], 'version' => ($star->version ?? 0) + 1, 'content_hash' => $hash,

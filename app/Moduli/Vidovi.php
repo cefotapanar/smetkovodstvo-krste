@@ -21,7 +21,7 @@ final class Vidovi
         'sales_invoice'   => ['Излезна фактура', 'prodazba', 'ИФ', ['goods', 'service', 'product', 'asset', 'other', 'advance']],
         'sales_credit'    => ['Книжно одобрение (дадено)', 'prodazba', 'ИФ', ['goods', 'service', 'product', 'asset', 'other']],
         'sales_advance'   => ['Авансна фактура (издадена)', 'prodazba', 'ИФ', ['advance']],
-        'purchase_invoice' => ['Влезна фактура', 'nabavka', 'ВФ', ['goods', 'dependent', 'expense', 'service', 'material', 'asset', 'advance']],
+        'purchase_invoice' => ['Влезна фактура', 'nabavka', 'ВФ', ['goods', 'dependent', 'service', 'expense', 'material', 'asset', 'duty', 'vat_import', 'advance']],
         'purchase_credit' => ['Книжно одобрение (примено)', 'nabavka', 'ВФ', ['goods', 'dependent', 'expense', 'service', 'material', 'asset']],
         'purchase_advance' => ['Авансна фактура (примена)', 'nabavka', 'ВФ', ['advance']],
         'customs'         => ['Царинска декларација (ЕЦД)', 'nabavka', 'ВФ', ['duty', 'vat_import']],
@@ -47,7 +47,7 @@ final class Vidovi
         'material' => 'Материјали', 'duty' => 'Царина и давачки', 'vat_import' => 'ДДВ при увоз',
         'to_retail' => 'Во продавница', 'from_retail' => 'Од продавница', 'change' => 'Промена на цена', 'sale' => 'Продажба',
         'surplus' => 'Вишок', 'shortage' => 'Кусок', 'shortage_vat' => 'ДДВ на кусок', 'consumed' => 'Потрошено',
-        'produced' => 'Произведено', 'free' => 'Ставка',
+        'produced' => 'Произведено', 'free' => 'Ставка', Raspored::NEMA => 'За распоредување', 'rounding' => 'Заокружување',
     ];
 
     public static function label(string $kind): string

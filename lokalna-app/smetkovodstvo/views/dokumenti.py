@@ -16,17 +16,18 @@ from pathlib import Path
 from tkinter import filedialog, ttk
 
 from ..api import Invalid
-from ..format import datum
+from ..format import broj, datum
 from ..ui import widgets, zbir as zbir_ui
 from ..ui.stavki import Kolona, Stavki, za_server
 from .nalozi import EkranOd, Forma, mesta
 from .osnova import OtvoreniStavki, PregledKontiranje, Spisok, VALUTI, danes, den, id_, iznos, konto_t
+from .rasporedi import Rasporedi, rev
 
 F = widgets.Field
 
 STATUSI = [("", "Сите"), ("open", "За книжење"), ("posted", "Прокнижени")]
 MAGACIN = [("wholesale", "Магацин"), ("retail", "Продавница"), ("material", "Материјали")]
-PRESKOKNI, PAK = "✕ Прескокни", "↺ Пак за книжење"
+PRESKOKNI, PAK = "✕ Прескокни", "↺ Пак чека"
 RED = ["code", "description", "account_id", "partner_id", "cost_center_id", "tax_code_id", "side", "stock", "match_line_id",
        "base", "vat", "cost", "shelf", "shelf_vat"]
 DDV = {"tax_code_id", "base", "vat"}
@@ -56,6 +57,10 @@ def polinja_za(vid: str, kod: str, magacin: str = "") -> set:
     if vid == "work_order":
         return {"description", "stock", "cost"}
     return {"description", "account_id", "partner_id", "cost_center_id", "side", "base"}
+
+
+def fmt_kurs(v) -> str:
+    return broj(v, 4)
 
 
 def suma(rows, *kluchevi) -> float:
@@ -97,7 +102,7 @@ class Dokumenti(Spisok):
             tag = "bad_row"      # сменет или тргнат во Крсте по преземањето — не се книжи
         return {"id": z["id"], "date": z["date"], "number": z["number"] or "", "vid": z["kind_label"], "partner": (z.get("partner") or {}).get("name", ""), "due": z.get("due_date") or "",
                 "opis": z.get("description") or "", "iznos": den(z["total"]) + ("" if z["currency"] == "MKD" else f" {z['currency']}"), "iznos_raw": float(z["total"]),
-                "status": z["status_label"] + (f" · {z['erp_note']}" if z.get("erp_note") else ""), "nalog": (z.get("entry") or {}).get("label", ""), "izvor": "рачно" if z["source"] == "manual" else "ЕРП", "_tags": (tag,) if tag else ()}
+                "status": z["status_label"] + (f" · {z['erp_note']}" if z.get("erp_note") else f" · распореди {z['unset']}" if z.get("unset") else ""), "nalog": (z.get("entry") or {}).get("label", ""), "izvor": "рачно" if z["source"] == "manual" else "ЕРП", "_tags": (tag,) if tag else ()}
 
     def opis_rezime(self, meta):
         return f"{meta['total']} документи   ·   вкупно {den(meta.get('sum_total'))}"
@@ -112,18 +117,52 @@ class Dokumenti(Spisok):
                 {"key": "shelf", "text": "МП вредност", "width": 105, "anchor": "e"}, {"key": "shelf_vat", "text": "Вкалк. ДДВ", "width": 95, "anchor": "e"}]
 
     def sodrzina(self, d):
-        val = "" if d["currency"] == "MKD" else f"{d['currency']} по курс {d['rate']}"
+        erp = (d.get("data") or {}).get("erp_rate") if isinstance(d.get("data"), dict) else None
+        val = "" if d["currency"] == "MKD" else f"{d['currency']} по курс {fmt_kurs(d['rate'])}" + (f" (во Крсте {fmt_kurs(erp)})" if erp else "")
         opis = "   ·   ".join(x for x in (d.get("description") or "", f"доспева {datum(d['due_date'])}" if d.get("due_date") else "",
                                            f"период за ДДВ {datum(d['tax_date'])}" if d.get("tax_date") else "", val,
                                            f"налог {d['entry']['label']}" if d.get("entry") else "") if x)
         rows = d["rows"]
         b, v = suma(rows, "base"), suma(rows, "vat")
+        nashe = suma([r for r in rows if rev(self._shifra(r.get("tax_code_id")))], "vat")
+        if nashe:       # данокот го пресметуваме ние — на добавувачот не му се должи
+            opis += f"   ·   пресметан ДДВ {den(nashe)} (обврска и одбивка)"
+            v = round(v - nashe, 2)
         zb = [("Без ДДВ", den(b)), ("ДДВ", den(v)), ("ВКУПНО СО ДДВ", f"{den(b + v)} {'ден' if d['currency'] == 'MKD' else d['currency']}")] if v or self.grupa in ("prodazba", "nabavka") else \
             [("Набавна", den(suma(rows, "cost"))), ("МАЛОПРОДАЖНА", den(suma(rows, "shelf")))] if suma(rows, "cost", "shelf") else [("ВКУПНО", den(d["total"]))]
         return {"naslov": " · ".join(x for x in (d["kind_label"], d["number"] or "", datum(d["date"]), (d.get("partner") or {}).get("name", "")) if x), "opis": opis, "status": d["status_label"],
                 "redovi": [{"code": r["code_label"] + ({"D": " (должи)", "P": " (побарува)"}.get(r.get("side") or "", "")), "opis": r.get("description") or "", "konto": konto_t(r.get("account")),
                             "partner": (r.get("partner") or {}).get("name", ""), "tax": (r.get("tax_code") or {}).get("code", "") if isinstance(r.get("tax_code"), dict) else r.get("tax_code") or "",
                             "base": iznos(r["base"]), "vat": iznos(r["vat"]), "cost": iznos(r["cost"]), "shelf": iznos(r["shelf"]), "shelf_vat": iznos(r["shelf_vat"])} for r in rows], "zbir": zb}
+
+    def _shifra(self, i) -> dict | None:
+        return next((t for t in self.filtri.get("tax_codes") or [] if t["id"] == i), None)
+
+    # ── распоредување ───────────────────────────────────────────────────────
+
+    def kopce_rasporedi(self) -> list:
+        return [("🏷 Распореди", self.rasporedi, "Што е секоја ставка на влезната фактура од Крсте: стока, зависен трошок, услуга…")] if self.moze_pisuva else []
+
+    def rasporedi(self) -> None:
+        z = self.zapis()
+        if z is None:
+            self.status("Прво избери ред.")
+        elif z["source"] != "erp" or z["kind"] != "purchase_invoice":
+            self.status("Се распоредува само влезна фактура преземена од Крсте.")
+        elif z["status"] not in ("new", "checked"):
+            self.status("Прокнижена е — прво раскнижи ја." if z["status"] == "posted" else "Фактурата е повлечена или прескокната.")
+        else:
+            self.fetch(work=lambda: self.api.get(f"{self.pateka}/{z['id']}"), done=lambda r: Rasporedi(self, r["data"]), fail=self.greska)
+
+    def _treba_raspored(self) -> bool:
+        z = self.zapis() or {}
+        return bool(z.get("unset") and self.moze_pisuva and z.get("status") in ("new", "checked"))
+
+    def kontiranje(self) -> None:
+        self.rasporedi() if self._treba_raspored() else super().kontiranje()
+
+    def proknizi(self) -> None:
+        self.rasporedi() if self._treba_raspored() else super().proknizi()
 
     # ── форма ───────────────────────────────────────────────────────────────
 
@@ -164,7 +203,7 @@ class Dokumenti(Spisok):
     def _lenta(self, c) -> Stavki:
         nasoka = "in" if self.grupa == "nabavka" else "out"
         self._shifri = {t["id"]: t for t in self.filtri.get("tax_codes") or []}
-        shifri = [("", "—")] + [(t["id"], f"{t['code']} · {t['name']}") for t in self._shifri.values() if t["direction"] == nasoka]
+        shifri = [("", "—")] + [(t["id"], f"{t['code']} · {t['name']}") for t in self._shifri.values() if t["direction"] == nasoka or nasoka == "in" and rev(t)]
         self._shifra0 = next((t["id"] for t in self._shifri.values() if t["direction"] == nasoka and float(t["rate"]) == 18), "")
         pres = self.grupa == "presmetki"
         st = Stavki(c, self.window, [
@@ -257,6 +296,7 @@ class Dokumenti(Spisok):
         elif self.grupa == "zaliha" and self._vid != "retail_day":
             panel.set_values({"zbir": [("Набавна", den(suma(r, "cost"))), ("Вкалкулиран ДДВ", den(suma(r, "shelf_vat"))), ("МАЛОПРОДАЖНА", den(suma(r, "shelf")))]})
         else:
+            v = suma([x for x in r if not rev(self._shifra(x.get("tax_code_id")))], "vat")
             panel.set_values({"zbir": [("Без ДДВ", den(b)), ("ДДВ", den(v)), ("ВКУПНО СО ДДВ", den(b + v))]})
 
     def pretoci_za_server(self, d):
@@ -330,6 +370,20 @@ class Izlezni(Dokumenti):
 class Vlezni(Dokumenti):
     naslov, resurs, dozvola, grupa = "Влезни фактури", "invoices-in", "invoices", "nabavka"
 
+    def filtri_lenta(self, lenta) -> None:
+        super().filtri_lenta(lenta)
+        self.kombo(lenta, "origin", "Од", [("", "Сите"), ("domestic", "Домашни"), ("foreign", "Од странство")], 13)
+
+    def posebni(self):
+        return self.kopce_rasporedi()
+
+    def izmeni(self) -> None:
+        z = self.zapis()
+        if z and z.get("source") == "erp" and z.get("status") in ("new", "checked"):
+            self.rasporedi()        # износите се менуваат во Крсте; тука — само што е што
+        else:
+            super().izmeni()
+
 
 class Materijalno(Dokumenti):
     naslov, resurs, dozvola, grupa = "Материјално книговодство", "stock-docs", "stock_docs", "zaliha"
@@ -380,7 +434,8 @@ class Sandace(Dokumenti):
     def posebni(self):
         if not self.moze_pisuva:
             return []
-        return [("↩ Врати во Крсте", lambda: self.dejstvo("return", prashanje="Документот да се врати во Крсте?\n\nПрокнижениот прво се сторнира. Во Крсте се отклучува и пак се нуди."),
+        return self.kopce_rasporedi() + [
+                ("↩ Врати во Крсте", lambda: self.dejstvo("return", prashanje="Документот да се врати во Крсте?\n\nПрокнижениот прво се сторнира. Во Крсте се отклучува и пак се нуди."),
                  "Го трга од книгите и го отклучува во Крсте."),
                 ("☑ Проверен", lambda: self.dejstvo("check"), "Прегледан од тебе, чека книжење."),
                 (PRESKOKNI, self.preskokni, "Документот не се книжи тука, на пр. веќе е внесен рачно. Прескокнатиот истото копче го враќа.")]
@@ -395,7 +450,7 @@ class Sandace(Dokumenti):
         k = super().grupa_kopcinja(red, kopcinja, sirina)
         for b in k:
             if str(b.cget("text")) == PRESKOKNI:
-                self._preskokni_k, b.najdolg = b, PAK
+                self._preskokni_k, b.najdolg = b, max(PRESKOKNI, PAK, key=len)
         return k
 
     def _sostojba_kopcinja(self) -> None:

@@ -39,7 +39,7 @@ final class Dokumenti
             $d->currency = $d->currency ?: 'MKD';
             $d->rate = $d->currency === 'MKD' ? 1 : ($d->rate ?: 1);
             if ($d->currency !== 'MKD' && (float) $d->rate == 1.0) {
-                $d->rate = Kursevi::za($d->currency, substr((string) ($d->tax_date ?: $d->date), 0, 10))
+                $d->rate = Kursevi::zaIliPovlechi($d->currency, substr((string) ($d->tax_date ?: $d->date), 0, 10))
                     ?? throw ValidationException::withMessages(['rate' => "Нема курс за {$d->currency} на {$d->date} — внеси го или повлечи курсна листа."]);
             }
             // Изменет по проверката → пак чека проверка.
@@ -68,7 +68,7 @@ final class Dokumenti
         }, 3);
     }
 
-    private static function vkupno(Document $d): string
+    public static function vkupno(Document $d): string
     {
         $polinja = match (Vidovi::grupa($d->kind)) {
             'zaliha'    => $d->kind === 'retail_day' ? ['base', 'vat'] : ($d->kind === 'price_change' ? ['shelf'] : ['cost']),
@@ -76,11 +76,15 @@ final class Dokumenti
             default     => ['base', 'vat'],
         };
         $c = 0;
+        $d->loadMissing('rows.taxCode');
         foreach ($d->rows as $r) {
             if ($d->rows->first()->side && $r->side === 'P') {
                 continue;       // компензација: износот е едната страна
             }
             foreach ($polinja as $p) {
+                if ($p === 'vat' && $r->taxCode?->direction === 'rev') {
+                    continue;       // данокот го пресметуваме ние — добавувачот не го бара
+                }
                 $c += Money::cents($r->{$p});
             }
         }
@@ -105,7 +109,9 @@ final class Dokumenti
     public static function postSite(iterable $dokumenti, User $user): array
     {
         $nalozi = [];
-        $greshki = Krste::proknizi($dokumenti);
+        // Нераспределена не оди ни до Крсте: таму би се заклучила па веднаш отклучила.
+        $greshki = self::nerasporedeni($dokumenti);
+        $greshki += Krste::proknizi(collect($dokumenti)->reject(fn ($d) => isset($greshki[$d->id])));
         $pagja = [];
         try {
             foreach ($dokumenti as $d) {
@@ -125,6 +131,18 @@ final class Dokumenti
         }
 
         return ['nalozi' => $nalozi, 'greshki' => $greshki];
+    }
+
+    /** @return array<int, ValidationException> */
+    private static function nerasporedeni(iterable $dokumenti): array
+    {
+        return \App\Models\DocumentRow::whereIn('document_id', collect($dokumenti)->pluck('id'))->where('code', Raspored::NEMA)->selectRaw('document_id, count(*) as n')->groupBy('document_id')
+            ->pluck('n', 'document_id')->map(fn ($n) => self::nerasporedena((int) $n))->all();
+    }
+
+    public static function nerasporedena(int $n): ValidationException
+    {
+        return ValidationException::withMessages(['rows' => ($n === 1 ? 'Една ставка чека' : "{$n} ставки чекаат").' „🏷 Распореди“ — кажи што е: стока, зависен трошок, услуга…']);
     }
 
     private static function knizi(Document $d, User $user): JournalEntry

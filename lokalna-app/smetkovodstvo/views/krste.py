@@ -29,6 +29,9 @@ KOLONI = {
                       {"key": "tax_id", "text": "ЕДБ", "width": 120}, {"key": "base", "text": "Без ДДВ", "width": 110, "anchor": "e"}, {"key": "vat", "text": "ДДВ", "width": 100, "anchor": "e"},
                       {"key": "total", "text": "Вкупно", "width": 120, "anchor": "e"}, {"key": "currency", "text": "Валута", "width": 60}, {"key": "note", "text": "Забелешка", "width": 280}],
 }
+# Бројот е на добавувачот; нашиот (ВФ-…) е за да се најде во Крсте.
+KOLONI["purchase_invoice"] = [KOLONI["sales_invoice"][0], {"key": "own_number", "text": "Во Крсте", "width": 105}, KOLONI["sales_invoice"][1],
+                              {"key": "name", "text": "Добавувач", "width": 280}, *KOLONI["sales_invoice"][3:]]
 
 
 class Screen(Screen):  # noqa: F811

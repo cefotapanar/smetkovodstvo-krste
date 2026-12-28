@@ -125,25 +125,45 @@ final class Kontiranje
     {
         $dobavuvac = $this->partnerKonto('nabavka', 'dobavuvac');
         $avansna = $this->d->kind === 'purchase_advance';
-        $obvrska = 0;
+        $obvrska = $vo_valuta = 0;
+        if ($cekaat = $this->d->rows->where('code', Raspored::NEMA)->count()) {
+            throw Dokumenti::nerasporedena($cekaat);
+        }
 
         foreach ($this->d->rows as $r) {
             [$osnova, $ddv] = $this->iznosi($r);
             $tc = $r->taxCode;
             $obratno = $tc?->direction === 'rev';
             $odbivka = $tc?->deductible ?? false;
+            $vo_valuta += $this->c($r->base) + ($obratno ? 0 : $this->c($r->vat));
+            if ($obratno && $this->d->currency !== 'MKD') {
+                $ddv = (int) round($osnova * (float) $tc->rate / 100);      // данокот е во денари, не цент × курс
+            }
+
+            if ($r->code === 'vat_import') {
+                // Шпедитерот го платил данокот на Царина и ни го префрла. Основата е царинската вредност: во книгата за ДДВ, не во трошокот.
+                $this->add($this->konto('nabavka', 'ddv_uvoz'), 'D', $ddv, opis: 'ДДВ при увоз '.$this->stapka($r));
+                $this->ddv($r, $osnova ?: (int) round($ddv * 100 / max(1, (float) $tc?->rate)), $ddv);
+                $obvrska += $osnova + $ddv;
+
+                continue;
+            }
 
             if ($avansna) {
                 $this->add($this->konto('nabavka', 'avans'), 'P', $odbivka ? $ddv : 0, partner: true, opis: $r->description);
             } elseif ($r->code === 'advance') {
                 $this->add($r->account_id ?? $this->konto('nabavka', 'avans'), 'P', -$osnova, partner: true, opis: $r->description ?: 'Одбиен аванс');
+            } elseif ($r->code === 'rounding') {
+                $this->add($this->konto('ddv', 'zaokruzuvanje_rashod'), 'D', $osnova, opis: 'Заокружување');
             } else {
                 $slot = match ($r->code) {
-                    'dependent' => 'zavisni', 'expense' => 'trosok', 'service' => 'uslugi',
+                    'dependent' => 'zavisni', 'duty' => 'carina', 'expense' => 'trosok', 'service' => 'uslugi',
                     'material' => 'materijali', 'asset' => 'sredstva', default => 'stoki',
                 };
                 // ДДВ без право на одбивка е дел од трошокот.
-                $this->add($r->account_id ?? $this->konto('nabavka', $slot), 'D', $osnova + ($odbivka || $obratno ? 0 : $ddv), cc: $r->cost_center_id, opis: $r->description);
+                $this->add($r->account_id ?? $this->konto('nabavka', $slot), 'D', $osnova + ($odbivka || $obratno ? 0 : $ddv), cc: $r->cost_center_id,
+                    // Стоката од Крсте е ставка по артикл — во темелникот е еден збир.
+                    opis: $r->code === 'goods' && $this->d->source === 'erp' ? null : $r->description);
             }
 
             if ($obratno) {
@@ -162,6 +182,11 @@ final class Kontiranje
 
         if (! $avansna) {
             $this->add($dobavuvac, 'P', $obvrska, partner: true, prva: true);
+            $prva = array_key_first($this->lines);
+            if ($obvrska !== 0 && $this->d->currency !== 'MKD') {
+                // Точно колку пишува на фактурата: збир од заокружени денари ÷ курс знае да промаши цент.
+                $this->lines[$prva]['fc_amount'] = Money::db(-$vo_valuta);
+            }
         }
     }
 

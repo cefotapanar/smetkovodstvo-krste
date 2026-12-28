@@ -10,6 +10,7 @@ use App\Moduli\Dokumenti;
 use App\Moduli\Knizi;
 use App\Moduli\Kontiranje;
 use App\Moduli\Krste;
+use App\Moduli\Raspored;
 use App\Moduli\Vidovi;
 use App\Support\Money;
 use App\Support\Transliterator;
@@ -24,7 +25,7 @@ class Dokument extends Resurs
 {
     public string $model = Document::class;
 
-    public array $actions = ['preview', 'post', 'check', 'ignore', 'restore', 'return'];
+    public array $actions = ['preview', 'post', 'check', 'ignore', 'restore', 'return', 'arrange'];
 
     public array $collectionActions = ['preview', 'post'];
 
@@ -36,7 +37,7 @@ class Dokument extends Resurs
 
     public function query(Request $r): Builder
     {
-        $q = parent::query($r)->with(['partner', 'entry.type', ...(Krste::ima() ? ['erpRecord'] : [])]);
+        $q = parent::query($r)->with(['partner', 'entry.type', ...(Krste::ima() ? ['erpRecord'] : [])])->withCount(['rows as unset_count' => fn ($q) => $q->where('code', Raspored::NEMA)]);
 
         return $this->grupa ? $q->whereIn('kind', Vidovi::vo($this->grupa)) : $q->where('source', 'erp');
     }
@@ -47,6 +48,7 @@ class Dokument extends Resurs
 
         return $q->when($r->query('kind'), fn ($b, $v) => $b->where('kind', $v))
             ->when($r->query('status'), fn ($b, $v) => $v === 'open' ? $b->whereIn('status', ['new', 'checked']) : $b->where('status', $v))
+            ->when($r->query('origin'), fn ($b, $v) => $b->whereHas('partner', fn ($p) => $v === 'foreign' ? $p->where('country', '!=', 'MK') : $p->where(fn ($w) => $w->where('country', 'MK')->orWhereNull('country'))))
             ->when($r->query('partner_id'), fn ($b, $v) => $b->where('partner_id', (int) $v))
             ->when(trim((string) $r->query('q')), fn ($b, $v) => $b->where(fn ($w) => Transliterator::bara($w, $v, ['number', 'description'])
                 ->orWhereHas('partner', fn ($p) => $p->baraj($v))))
@@ -146,6 +148,9 @@ class Dokument extends Resurs
             'currency' => $m->currency, 'rate' => (float) $m->rate, 'total' => (float) $m->total, 'description' => $m->description,
             'status' => $m->status, 'status_label' => self::SOSTOJBI[$m->status] ?? $m->status, 'entry' => self::nalog($m),
             'erp_note' => $m->source === 'erp' ? Krste::zabeleshka($m) : null,
+            // Колку ставки чекаат „🏷 Распореди“
+            'unset' => $m->source === 'erp' ? (int) ($m->unset_count ?? $m->rows()->where('code', Raspored::NEMA)->count()) : 0,
+            'foreign' => ! in_array($m->partner?->country, ['MK', null, ''], true),
         ];
     }
 
@@ -242,6 +247,18 @@ class Dokument extends Resurs
         $d->update(['status' => 'new']);
 
         return $d;
+    }
+
+    /** Што е секоја ставка на преземена влезна фактура. Износите се од Крсте и тука не се менуваат. */
+    public function doArrange(Document $d, Request $r): Document
+    {
+        $v = $r->validate([
+            'tax_date' => $this->date(), 'rows' => ['required', 'array', 'min:1', 'max:500'], 'rows.*.id' => ['required', 'integer', 'distinct'],
+            'rows.*.code' => ['required', Rule::in(Vidovi::SITE['purchase_invoice'][3])], 'rows.*.account_id' => ['nullable', 'integer', $this->own('accounts')],
+            'rows.*.cost_center_id' => ['nullable', 'integer', $this->own('cost_centers')], 'rows.*.tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')],
+        ], [], ['tax_date' => 'датум за ДДВ'] + $this->attributes());
+
+        return Raspored::zapishi($d, $v['rows'], $v['tax_date'] ?? null)->fresh();
     }
 
     public function doReturn(Document $d, Request $r): Document

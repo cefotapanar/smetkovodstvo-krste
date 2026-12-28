@@ -40,6 +40,7 @@ final class Krste
         'customer' => ['label' => 'Клиенти', 'pat' => 'customers', 'screen' => 'partneri'],
         'item'     => ['label' => 'Артикли', 'pat' => 'items', 'screen' => 'artikli'],
         'sales_invoice' => ['label' => 'Излезни фактури', 'pat' => 'documents/sales_invoice', 'screen' => 'fakturi', 'doc' => true],
+        'purchase_invoice' => ['label' => 'Влезни фактури', 'pat' => 'documents/purchase_invoice', 'screen' => 'vlezni', 'doc' => true],
     ];
 
     /** По колку документи одат во ЕРП-от со едно барање. */
@@ -297,8 +298,9 @@ final class Krste
             $koristen = $dok || ($r['used'] ?? false);
             // Не се податок за записот: прва фактура не го прави клиентот „сменет“, состојбата таму — документот.
             unset($r['used'], $r['state']);
-            $ime = mb_substr($dok ? trim(($r['number'] ?? '').' '.($r['partner']['name'] ?? '')) : (string) $r['name'], 0, 255);
-            $h = hash('sha256', json_encode($r, JSON_UNESCAPED_UNICODE));
+            $ime = mb_substr($dok ? trim(($r['number'] ?? $r['own_number'] ?? '').' '.($r['partner']['name'] ?? '')) : (string) $r['name'], 0, 255);
+            // Курсот на влезната во Крсте се дотерува по плаќањето, а кај нас оди НБРСМ — затоа не ја прави „сменета“.
+            $h = hash('sha256', json_encode($vid === 'purchase_invoice' ? array_diff_key($r, ['rate' => 1]) : $r, JSON_UNESCAPED_UNICODE));
             $e = $ima->get($id);
             if ($e === null) {
                 $novi[] = ['firm_id' => $f->id, 'kind' => $vid, 'external_id' => $id, 'label' => $ime, 'data' => json_encode($r, JSON_UNESCAPED_UNICODE),
@@ -434,14 +436,18 @@ final class Krste
 
     private static function redoviDokumenti(Firm $f, string $vid, \Illuminate\Support\Collection $zapisi): array
     {
-        $rachni = Document::where('firm_id', $f->id)->whereIn('kind', Vidovi::vo(Vidovi::grupa($vid)))->where('source', '!=', 'erp')->whereNotIn('status', ['withdrawn', 'ignored'])
-            ->whereIn('number', $zapisi->map(fn ($e) => $e->data['number'] ?? null)->filter())->pluck('number')->flip();
+        // Кај влезните бројот е на добавувачот: „12/2026“ го имаат многумина, па се гледа и од кого е.
+        $vlezni = Vidovi::grupa($vid) === 'nabavka';
+        $kluch = fn ($broj, $partner) => $vlezni ? "{$broj}|{$partner}" : (string) $broj;
+        $rachni = Document::with('partner')->where('firm_id', $f->id)->whereIn('kind', Vidovi::vo(Vidovi::grupa($vid)))->when(! $vlezni, fn ($q) => $q->where('source', '!=', 'erp'))
+            ->whereNotIn('status', ['withdrawn', 'ignored'])->whereIn('number', $zapisi->map(fn ($e) => $e->data['number'] ?? null)->filter())->get()
+            ->mapWithKeys(fn ($d) => [$kluch($d->number, $d->partner?->erp_customer_id) => $d->id]);
         $nashi = Document::where('firm_id', $f->id)->whereIn('id', $zapisi->pluck('local_id')->filter())->get()->keyBy('id');
 
-        return $zapisi->map(function (ErpRecord $e) use ($rachni, $nashi) {
+        return $zapisi->map(function (ErpRecord $e) use ($rachni, $nashi, $kluch, $vlezni) {
             $z = [];
-            if ($e->local_id === null && $rachni->has($e->data['number'] ?? '')) {
-                $z[] = 'веќе има рачно внесен документ со ист број';
+            if ($e->local_id === null && $rachni->has($kluch($e->data['number'] ?? '', $e->data['partner']['id'] ?? null))) {
+                $z[] = $vlezni ? 'веќе има фактура со ист број од истиот добавувач' : 'веќе има рачно внесен документ со ист број';
             }
             if ($g = self::neispraven($e->data)) {
                 $z[] = $g;
@@ -472,6 +478,14 @@ final class Krste
         }
         if (empty($d['rows'])) {
             return 'нема ставки';
+        }
+        if (($d['kind'] ?? '') === 'purchase_invoice') {
+            if (trim((string) ($d['number'] ?? '')) === '') {
+                return 'нема број од добавувачот — внеси го во Крсте';
+            }
+            if (($d['currency'] ?? 'MKD') !== 'MKD' && ($d['partner']['country'] ?? '') === 'MK') {
+                return "фактурата е во {$d['currency']}, а добавувачот стои како домашен — во Крсте означи го „Странски“";
+            }
         }
         if (! preg_match('/^([A-Z]{2})?$/', (string) ($d['partner']['country'] ?? ''))) {
             return 'земјата на клиентот не е код од две букви';
@@ -523,7 +537,8 @@ final class Krste
                     continue;
                 }
                 try {
-                    $n += DB::transaction(function () use ($f, $vid, $e, $sostojba, $u) {
+                    $telo = self::telo($vid, $e);
+                    $n += DB::transaction(function () use ($f, $vid, $e, $sostojba, $u, $telo) {
                         $sega = ErpRecord::ofFirm($f)->voSostojba($sostojba)->lockForUpdate()->find($e->id);
                         if ($sega === null) {
                             return 0;       // двоен клик или втор компјутер
@@ -532,8 +547,7 @@ final class Krste
                             throw ValidationException::withMessages(['krste' => 'Сменет во меѓувреме — преземи го пак.']);
                         }
                         self::soKlient($f, (int) ($e->data['partner']['id'] ?? 0));
-                        $r = Sandace::primi($f, $u, ['kind' => $vid, 'external_id' => (string) $e->external_id, 'rows' => array_map(
-                            fn ($x) => ($x['code'] ?? '') === 'rounding' ? ['code' => 'other', 'description' => 'Заокружување'] + $x : $x, $e->data['rows'])] + $e->data);
+                        $r = Sandace::primi($f, $u, $telo);
                         self::prezemen($sega, $r['id']);
 
                         return 1;
@@ -554,6 +568,26 @@ final class Krste
         }
 
         return ['imported' => $n, 'errors' => $greshki];
+    }
+
+    /** Документот како што влегува кај нас. Надвор од трансакцијата: курсот знае да се чека од НБРСМ. */
+    private static function telo(string $vid, ErpRecord $e): array
+    {
+        $vlezna = $vid === 'purchase_invoice';
+        $d = ['kind' => $vid, 'external_id' => (string) $e->external_id, 'rows' => array_map(
+            fn ($x) => ($x['code'] ?? '') === 'rounding' ? ['code' => $vlezna ? 'rounding' : 'other', 'description' => 'Заокружување'] + $x : $x, $e->data['rows'])] + $e->data;
+        if ($vlezna) {
+            $d['data'] = ['own_number' => $e->data['own_number'] ?? null];
+            if (($d['currency'] ?? 'MKD') !== 'MKD') {
+                // Среден курс на НБРСМ (чл. 20 ЗДДВ, МСС 21). Курсот по кој се купени девизите е од плаќањето — разликата е курсна.
+                $d['data']['erp_rate'] = $e->data['rate'] ?? null;
+                $datum = $e->data['tax_date'] ?? $e->data['date'];
+                $d['rate'] = Kursevi::zaIliPovlechi($d['currency'], $datum)
+                    ?? throw ValidationException::withMessages(['rate' => "Нема курс за {$d['currency']} на ".date('d.m.Y', strtotime($datum)).' — внеси го во „Курсна листа“.']);
+            }
+        }
+
+        return $d;
     }
 
     /** Клиентот на документот што уште не е преземен влегува со сите податоци, не само со оние од фактурата. */
