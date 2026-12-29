@@ -84,7 +84,6 @@ final class KrsteIzvodi
         }
         $del = $so->take(self::NAEDNASH);
         $dal = Krste::lanec($f, self::VID) && $del->isNotEmpty() ? Krste::prati($c, self::VID, 'take', $del) : null;
-        $pusti = collect();
         foreach ($del as $e) {
             if ($dal !== null && empty($dal[$e->external_id]['ok'])) {
                 $greshki[] = ['id' => $e->id, 'label' => $e->label, 'message' => ($dal[$e->external_id]['message'] ?? null) ?: 'Крсте не го даде изводот — провери повторно.'];
@@ -110,11 +109,7 @@ final class KrsteIzvodi
                 }, 3);
             } catch (ValidationException $x) {
                 $greshki[] = ['id' => $e->id, 'label' => $e->label, 'message' => $x->validator->errors()->first()];
-                $dal !== null && $e->local_id === null && $pusti->push($e);
             }
-        }
-        if ($pusti->isNotEmpty()) {
-            rescue(fn () => Krste::prati($c, self::VID, 'release', $pusti), report: false);
         }
         if ($n) {
             AuditLog::note('преземање од Крсте', 'bank-statements', null, "Изводи: {$n}");

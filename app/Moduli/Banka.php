@@ -418,7 +418,6 @@ final class Banka
             }
         } finally {
             Krste::neSeKnizi($pagja, KrsteIzvodi::VID);
-            Krste::otkluci($pagja, KrsteIzvodi::VID);
         }
 
         return ['nalozi' => $nalozi, 'greshki' => $greshki];

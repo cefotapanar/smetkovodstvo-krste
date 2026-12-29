@@ -117,7 +117,7 @@
 |---|---|
 | `GET system/schema` | состојба на базата: `pending`, `ahead`, `applied` (број), `head`, `guard_on`, `paused_till`, `database`, `db_guard` (дали тригерите што ги чуваат прокнижените налози постојат) |
 | `POST system/schema/migrate` | ги извршува миграциите (со заклучување против двојно пуштање) → `{ ok, message, output }` |
-| `GET start-over` · `POST start-over` `{word: "ИЗБРИШИ"}` | (X-Firm, главен администратор) ги празни книгите на фирмата и отклучува сè во Крсте; само во пробниот период, инаку 409. GET кажува што се брише (`delete`, `keep`, `allowed`) |
+| `GET start-over` · `POST start-over` `{word: "ИЗБРИШИ"}` | (X-Firm, главен администратор) ги празни книгите на фирмата, со што сè во Крсте е пак „за книжење“; само во пробниот период, инаку 409. GET кажува што се брише (`delete`, `keep`, `allowed`) |
 | `POST system/schema/pause` · `resume` | стражарот 30 мин. исклучен / пак вклучен |
 | `GET system/firms` | сите фирми |
 | `POST system/firms` | нова фирма: `name`*, `short_name`, `tax_id`* (ЕДБ, 13 цифри), `reg_no` (ЕМБС), `activity_code` (НКД), `size` (`micro`/`small`/`medium`/`large`), `vat_period`* (`month`/`quarter`), `address`, `is_active` |
@@ -359,7 +359,7 @@
 | `GET krste/purchase_invoice` … | `inbox` · `inbox.write` | исто; одбива без број од добавувачот и девизна од домашен добавувач. Курсот е НБРСМ, оној од ЕРП-от е во `data.erp_rate` |
 | `GET krste/bank_statement` · `POST …/import` · `…/skip` | `bank` · `bank.write` | увозот е по 25 (`remaining` = уште колку; повикај пак); без оригинал не влегува; веќе внесен извод само се дополнува. `chain` во `GET krste` = ЕРП-от дава „Книжи“ и за изводи: тогаш книжењето го заклучува таму, а `POST r/bank-statements/{id}/return` го враќа (тука се брише) |
 | `POST r/inbox/{id}/arrange` (и `r/invoices-in/…`) | `….write` | „Распореди“: `{tax_date?, rows: [{id, code, account_id?, cost_center_id?, tax_code_id}]}`; износите не се менуваат, кај `С`/`А` шифра ДДВ-то го пресметува серверот. Редот во списокот носи `unset` (колку ставки чекаат) и `foreign`; филтер `origin=domestic\|foreign` |
-| `POST r/inbox/{id}/return` | `inbox.write` | назад во ЕРП-от: прокнижениот се сторнира, таму се отклучува; 409 кога ЕРП-от одбие |
+| `POST r/inbox/{id}/return` | `inbox.write` | назад во ЕРП-от: прокнижениот се сторнира, таму се отклучува; прокнижен по пробниот период → 409 |
 
 `status`: `new` (со документ во Крсте, или создаден по првото преземање), `changed`, `rest` (без ниеден документ),
 `skipped`, `imported`. Артиклите се ресурс `r/items` (дозвола `partners`): `code`*, `name`*, `unit`, `vat_rate`,

@@ -51,13 +51,12 @@ class VlezniTest extends TestCase
             }
             $this->povici[] = $sto;
 
-            return Http::response(['data' => array_map(function ($x) use ($sto) {
-                $id = is_array($x) ? $x['id'] : $x;
-                $ok = ! is_array($x) || $this->dok[$id]['hash'] === $x['hash'];
-                $ok && $this->dok[$id]['state'] = ['take' => 'taken', 'book' => 'booked', 'unbook' => 'taken', 'release' => 'ready'][$sto];
+            return Http::response(['data' => array_map(function ($x) {
+                $id = $x['id'];
+                $ok = $this->dok[$id]['hash'] === $x['hash'];
 
                 return ['id' => $id, 'ok' => $ok, 'message' => $ok ? null : 'сменета'];
-            }, $r['documents'] ?? $r['ids'])]);
+            }, $r['documents'])]);
         });
         $this->travelTo('2027-02-10 10:00');
         [$this->f, $this->u] = $this->ledgerFirm();
@@ -73,7 +72,7 @@ class VlezniTest extends TestCase
     {
         $d = $x + ['id' => $id, 'kind' => 'purchase_invoice', 'number' => "$id/27", 'own_number' => "ВФ-2027-000$id", 'date' => '2027-01-14', 'tax_date' => '2027-01-14', 'due_date' => null,
             'partner' => self::SHPEDITER, 'currency' => 'MKD', 'rate' => 1, 'description' => '', 'total' => round(array_sum(array_map(fn ($r) => $r['base'] + $r['vat'], $rows)), 2), 'rows' => $rows];
-        $this->dok[$id] = $d + ['hash' => md5(json_encode($d)), 'state' => $this->dok[$id]['state'] ?? 'ready'];
+        $this->dok[$id] = $d + ['hash' => md5(json_encode($d))];
     }
 
     private static function r(string $opis, float $base, float $vat, string $tc, ?string $code = null): array
@@ -234,7 +233,7 @@ class VlezniTest extends TestCase
         $o = $this->prezemi();
         $this->assertSame(['нема број од добавувачот — внеси го во Крсте', 'фактурата е во EUR, а добавувачот стои како домашен — во Крсте означи го „Странски“', 'Нема курс за EUR на 20.01.2027 — внеси го во „Курсна листа“.'], array_column($o['errors'], 'message'));
         $this->assertSame(3, $o['imported']);
-        $this->assertSame('ready', $this->dok[6]['state'], 'непреземената не останува врзана во Крсте');
+        $this->assertSame(0, \DB::table('krste_sostojbi')->where('external_id', 6)->count(), 'непреземената за Крсте уште е „за книжење“');
         $this->assertStringContainsString('ВФ-2027-0001', ErpRecord::where('external_id', 1)->value('label'));
 
         // Ист број од ист добавувач се кажува пред кликот; од друг — не.

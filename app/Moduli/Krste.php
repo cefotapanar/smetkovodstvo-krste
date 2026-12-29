@@ -213,9 +213,6 @@ final class Krste
         if ($proben !== null && $proben !== self::proben($f)) {
             Cache::forever(self::kluchProben($f), (bool) $proben);
         }
-        foreach (array_keys($site) as $vid) {
-            self::lanec($f, $vid) && self::izramni($f, $vid, $site[$vid]);
-        }
     }
 
     private static function kluchProben(Firm $f): string
@@ -240,26 +237,6 @@ final class Krste
         return (bool) Cache::get(self::kluchProben($f), true);
     }
 
-    /**
-     * Бравата таму = прокнижен тука. Се разидуваат само кога врската паднала точно меѓу двете
-     * (или прокнижено пред да постои `book`) — секоја проверка ги израмнува.
-     */
-    private static function izramni(Firm $f, string $vid, array $zapisi): void
-    {
-        $zakluceni = array_keys(array_filter($zapisi, fn ($r) => ($r['state'] ?? '') === 'booked'));
-        $e = fn () => ErpRecord::ofFirm($f)->where('kind', $vid)->whereNotNull('local_id')->where('gone', false);
-        $statusi = fn ($q, string $op) => $q->whereIn('local_id', self::nashi($f, $vid)->where('status', $op, 'posted')->select('id'));
-
-        $treba = $statusi($e(), '=')->whereNotIn('external_id', $zakluceni)->whereColumn('imported_hash', 'hash')->get();
-        if ($treba->isNotEmpty() && ($c = ErpConnection::ofFirm($f)->first())) {
-            rescue(fn () => self::prati($c, $vid, 'book', $treba), report: false);
-        }
-        // ⚠ Не веднаш: налогот што токму сега се книжи е заклучен таму, а тука уште „нов“.
-        if ($zakluceni && self::proben($f)) {
-            self::otkluci($statusi($e(), '!=')->whereIn('external_id', $zakluceni)->where('updated_at', '<', now()->subMinutes(10))->pluck('local_id')->all(), $vid);
-        }
-    }
-
     // ── книжење: бравата во Крсте ───────────────────────────────────────────
 
     /** @return array<int, array> ид во ЕРП-от → одговорот; `book` носи отисок на преземената верзија, `take` на понудената */
@@ -267,9 +244,7 @@ final class Krste
     {
         $o = [];
         foreach ($zapisi->chunk(self::PO_DOKUMENTI) as $del) {
-            ErpRecord::whereIn('id', $del->pluck('id'))->update(['updated_at' => now()]);
-            $telo = in_array($sto, ['unbook', 'release'], true) ? ['ids' => $del->pluck('external_id')->values()->all()]
-                : ['documents' => $del->map(fn ($e) => ['id' => $e->external_id, 'hash' => ($sto === 'take' ? $e->data : $e->imported_data)['hash'] ?? ''])->values()->all()];
+            $telo = ['documents' => $del->map(fn ($e) => ['id' => $e->external_id, 'hash' => ($sto === 'take' ? $e->data : $e->imported_data)['hash'] ?? ''])->values()->all()];
             $o += collect(self::zemi($c->url, $c->token, self::VIDOVI[$vid]['pat'].'/'.$sto, telo: $telo)['data'] ?? [])->keyBy('id')->all();
         }
 
@@ -374,29 +349,6 @@ final class Krste
     }
 
     private static bool $pogled = false;
-
-    /**
-     * Непрокнижен документ не смее да остане заклучен во Крсте (сторно, паднат налог). Не фрла:
-     * што не поминало сега, го дофаќа `izramni`. Во живо Крсте одбива — таму останува заклучен.
-     *
-     * @param  list<int>|array<int, int>  $ids  наши документи (или изводи, со `$vid`)
-     */
-    public static function otkluci(array $ids, ?string $vid = null): void
-    {
-        if ($ids === [] || ! self::ima()) {
-            return;
-        }
-        $zapisi = $vid === KrsteIzvodi::VID
-            ? ErpRecord::where('kind', $vid)->whereIn('local_id', BankStatement::whereIn('id', $ids)->where('status', '!=', 'posted')->select('id'))->get()
-                ->filter(fn ($e) => self::lanec(Firm::findOrFail($e->firm_id), $vid))
-            : ErpRecord::whereIn('kind', self::vidovi(true))->whereIn('local_id', Document::whereIn('id', $ids)->where('source', 'erp')->where('status', '!=', 'posted')->select('id'))->get();
-        foreach ($zapisi->groupBy(fn ($e) => "{$e->firm_id}|{$e->kind}") as $kluch => $del) {
-            [$firma, $vid] = explode('|', $kluch);
-            if ($c = ErpConnection::where('firm_id', $firma)->first()) {
-                rescue(fn () => self::prati($c, $vid, 'unbook', $del), report: false);
-            }
-        }
-    }
 
     /** Што се случило со документот во Крсте по преземањето. По книжењето не би смеело — освен кај книжените пред да постои бравата. */
     public static function zabeleshka(Document $d): ?string
@@ -664,7 +616,6 @@ final class Krste
                 break;
             }
             $po = collect($o['data'] ?? [])->keyBy('id');
-            $pusti = [];
             if ($vid === 'purchase_invoice') {
                 Kursevi::pripremi($zapisi->filter(fn ($e) => ($e->data['currency'] ?? 'MKD') !== 'MKD')->map(fn ($e) => $e->data['date'])->all());
             }
@@ -692,13 +643,7 @@ final class Krste
                     }, 3);
                 } catch (ValidationException|DocumentLocked $x) {
                     $ne($e, $x instanceof ValidationException ? $x->validator->errors()->first() : $x->getMessage());
-                    if ($e->local_id === null) {
-                        $pusti[] = $e->external_id;
-                    }
                 }
-            }
-            if ($pusti) {
-                rescue(fn () => self::zemi($c->url, $c->token, "{$pat}/release", telo: ['ids' => $pusti]));
             }
         }
         if ($n) {
@@ -737,7 +682,7 @@ final class Krste
         }
     }
 
-    /** Преземен документ назад во ЕРП-от: прокнижениот се сторнира, таму се отклучува, и пак се нуди. */
+    /** Преземен документ назад во ЕРП-от: прокнижениот се сторнира и пак се нуди. Таму се отклучува сам — состојбата ја чита од нас. */
     public static function vrati(Document|BankStatement $d, User $u): void
     {
         $f = Firm::findOrFail($d->firm_id);
@@ -752,7 +697,7 @@ final class Krste
             throw new DocumentLocked('Пробниот период е завршен — прокнижен документ не се враќа. Исправката оди со сторно или книжно одобрение.');
         }
 
-        DB::transaction(function () use ($d, $u, $e, $c, $izvod, $vid) {
+        DB::transaction(function () use ($d, $u, $e, $izvod) {
             $d = $d->newQuery()->with('entry')->whereKey($d->id)->firstOrFail();
             if ($d->status === 'posted') {
                 app(StornoEntry::class)->run($d->entry, $u, null, "Вратен во Крсте: {$d->number}");
@@ -764,11 +709,6 @@ final class Krste
             // Изводот се чита одново од оригиналот, а бројот му е единствен по сметка — затоа не останува „повлечен“.
             $izvod ? $d->delete() : $d->update(['status' => 'withdrawn']);
             $e->update(['local_id' => null, 'imported_hash' => null, 'imported_data' => null, 'imported_at' => null, 'skipped_at' => null] + (self::imaPogled() ? ['reversed' => false] : []));
-            // Последно: ако Крсте не одговори или одбие, сè погоре се враќа.
-            $r = self::prati($c, $vid, 'release', collect([$e]))[$e->external_id] ?? null;
-            if (empty($r['ok'])) {
-                throw new DocumentLocked(($r['message'] ?? null) ?: 'Крсте не го отклучи документот.');
-            }
         });
     }
 
@@ -786,22 +726,6 @@ final class Krste
     public static function zakluci(Firm $f): void
     {
         ErpConnection::ofFirm($f)->lockForUpdate()->firstOrFail()->update(['first_sync_at' => null, 'last_sync_at' => null]);
-    }
-
-    /** Сè означено таму → пак „за книжење“ (`Pocetok`). Едно одбиено запира сè: заклучена фактура без книжење тука никој не би ја отклучил. */
-    public static function oslobodi(Firm $f): void
-    {
-        $c = ErpConnection::ofFirm($f)->firstOrFail();
-        foreach (array_keys(self::VIDOVI) as $vid) {
-            if (! self::lanec($f, $vid)) {
-                continue;
-            }
-            $zapisi = ErpRecord::ofFirm($f)->where('kind', $vid)->where('gone', false)->get(['id', 'external_id']);
-            $o = self::prati($c, $vid, 'release', $zapisi);
-            if ($e = $zapisi->first(fn ($e) => empty($o[$e->external_id]['ok']))) {
-                throw new DocumentLocked(($o[$e->external_id]['message'] ?? null) ?: 'Крсте не ги отклучи документите — ништо не е избришано.');
-            }
-        }
     }
 
     /** Избришан кај нас → да не се понуди веднаш пак како „нов“. */

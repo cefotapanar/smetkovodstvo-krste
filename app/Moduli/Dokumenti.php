@@ -119,7 +119,7 @@ final class Dokumenti
     public static function postSite(iterable $dokumenti, User $user): array
     {
         $nalozi = [];
-        // Нераспределена не оди ни до Крсте: таму би се заклучила па веднаш отклучила.
+        // Нераспределена не оди ни до Крсте: таму би стоела „се книжи“ без причина.
         $greshki = self::nerasporedeni($dokumenti);
         $greshki += Krste::proknizi(collect($dokumenti)->reject(fn ($d) => isset($greshki[$d->id])));
         $pagja = [];
@@ -137,8 +137,7 @@ final class Dokumenti
                 }
             }
         } finally {
-            Krste::neSeKnizi($pagja);
-            Krste::otkluci($pagja);     // паднат налог не смее да ја остави фактурата заклучена
+            Krste::neSeKnizi($pagja);     // паднат налог не смее да ја остави фактурата заклучена
         }
 
         return ['nalozi' => $nalozi, 'greshki' => $greshki];

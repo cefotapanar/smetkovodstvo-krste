@@ -69,37 +69,33 @@ class KrsteTest extends TestCase
         });
     }
 
-    /** ЕРП-от според договорот: означен → заклучен → пак означен. */
+    /** Крсте состојбата не ја памети: ја чита од погледот, и сторнираниот го отклучува само во пробниот период. @return array<int, string> */
+    private function kajKrste(): array
+    {
+        $nashi = DB::table('krste_sostojbi')->where(['firm_tax_id' => $this->edb, 'kind' => 'sales_invoice'])->pluck('state', 'external_id');
+
+        return array_map(fn ($d) => match ($nashi[$d['id']] ?? null) {
+            null       => 'ready',
+            'reversed' => $this->smeeVrati ? 'taken' : 'booked',
+            'booking'  => 'taken',
+            default    => $nashi[$d['id']],
+        }, $this->dok);
+    }
+
+    /** ЕРП-от според договорот: одговара само дали содржината е иста. */
     private function erpDokumenti(string $pat, Request $r)
     {
         $this->povici[] = basename($pat);
         if (str_ends_with($pat, '/take') || str_ends_with($pat, '/book')) {
-            $nova = str_ends_with($pat, '/book') ? 'booked' : 'taken';
-            $nova === 'booked' && $this->priBook && ($this->priBook)();
+            str_ends_with($pat, '/book') && $this->priBook && ($this->priBook)();
 
-            return Http::response(['data' => array_map(function ($x) use ($nova) {
+            return Http::response(['data' => array_map(function ($x) {
                 $ok = isset($this->dok[$x['id']]) && $this->dok[$x['id']]['hash'] === $x['hash'];
-                if ($ok && $this->dok[$x['id']]['state'] !== 'booked') {
-                    $this->dok[$x['id']]['state'] = $nova;
-                }
 
                 return ['id' => $x['id'], 'ok' => $ok, 'message' => $ok ? null : 'Фактурата е сменета во Крсте.'];
             }, $r['documents'])]);
         }
-        if (str_ends_with($pat, '/release') || str_ends_with($pat, '/unbook')) {
-            $nova = str_ends_with($pat, '/release') ? 'ready' : 'taken';
-
-            return Http::response(['data' => array_map(function ($id) use ($nova) {
-                $sega = $this->dok[$id]['state'] ?? null;
-                $ok = $sega !== 'booked' || $this->smeeVrati;
-                if ($ok && $sega !== null && ($nova === 'ready' || $sega === 'booked')) {
-                    $this->dok[$id]['state'] = $nova;
-                }
-
-                return ['id' => $id, 'ok' => $ok, 'message' => $ok ? null : 'Пробниот период е завршен.'];
-            }, $r['ids'])]);
-        }
-        $site = array_values(array_filter($this->dok, fn ($x) => $x['id'] > (int) $r['after']));
+        $site = array_values(array_filter(array_map(fn ($d, $s) => $d + ['state' => $s], $this->dok, $this->kajKrste()), fn ($x) => $x['id'] > (int) $r['after']));
 
         return Http::response(['data' => array_slice($site, 0, 2), 'next' => count($site) > 2 ? $site[1]['id'] : null, 'trial' => $this->smeeVrati]);
     }
@@ -109,7 +105,7 @@ class KrsteTest extends TestCase
         $d = $x + ['id' => $id, 'kind' => 'sales_invoice', 'number' => "ИФ-2027-000$id", 'date' => '2027-01-14', 'tax_date' => '2027-01-14', 'due_date' => '2027-02-13',
             'partner' => ['id' => 1, 'name' => 'Клиент 1', 'tax_id' => null, 'country' => 'MK', 'is_foreign' => false], 'currency' => 'MKD', 'rate' => 1, 'total' => 1180,
             'rows' => [['code' => 'goods', 'base' => 1000, 'vat' => 180, 'tax_code' => 'И18']]];
-        $this->dok[$id] = $d + ['hash' => md5(json_encode($d)), 'state' => 'ready'];
+        $this->dok[$id] = $d + ['hash' => md5(json_encode($d))];
     }
 
     private function k(int $id, array $x = []): array
@@ -146,7 +142,7 @@ class KrsteTest extends TestCase
         $api('POST', 'krste/sales_invoice/import', ['status' => 'new'])->assertJsonPath('imported', 2);
         $d = \App\Models\Document::ofFirm($f)->orderBy('id')->get();
         $api('POST', "r/inbox/{$d[0]->id}/post")->assertOk();
-        $this->assertSame(['booked', 'taken'], array_column($this->dok, 'state'));
+        $this->assertSame(['booked', 'taken'], array_values($this->kajKrste()));
         $konta = \DB::table('accounts')->where('firm_id', $f->id)->count();
 
         $broj = fn ($t) => \DB::table($t)->where('firm_id', $f->id)->count();
@@ -168,7 +164,7 @@ class KrsteTest extends TestCase
         foreach (['documents', 'journal_entries', 'partners', 'items', 'erp_records', 'journal_counters'] as $t) {
             $this->assertSame(0, $broj($t), $t);
         }
-        $this->assertSame(['ready', 'ready'], array_column($this->dok, 'state'));
+        $this->assertSame(['ready', 'ready'], array_values($this->kajKrste()));
         $this->assertSame($konta, \DB::table('accounts')->where('firm_id', $f->id)->count());
         $this->assertSame(1, \DB::table('journal_entries')->where('firm_id', $drugaF->id)->count());
 
@@ -374,29 +370,29 @@ class KrsteTest extends TestCase
         $this->f(3, ['total' => -1180, 'rows' => [['code' => 'service', 'base' => -1000, 'vat' => -180, 'tax_code' => 'И18']]]);
         $b = $this->broevi($this->as($u, $f)->postJson('/api/v1/krste/refresh')->assertOk()->json());
         $this->assertSame(3, $b['sales_invoice']['new']);
-        $this->assertSame(['ready', 0], [$this->dok[1]['state'], Document::count()], 'проверката не заклучува');
+        $this->assertSame(['ready', 0], [$this->kajKrste()[1], Document::count()], 'проверката не заклучува');
         $this->assertSame([3, 2, 1], array_column($this->as($u, $f)->getJson('/api/v1/krste/sales_invoice')->assertOk()->json('data'), 'external_id'));
 
         $this->as($u, $f)->postJson('/api/v1/krste/sales_invoice/import', ['status' => 'new'])->assertOk()->assertJsonPath('imported', 3)->assertJsonPath('errors', []);
-        $this->assertSame(['taken', 'taken', 'taken'], array_column($this->dok, 'state'));
+        $this->assertSame(['taken', 'taken', 'taken'], array_values($this->kajKrste()));
         $this->as($u, $f)->postJson('/api/v1/krste/refresh', ['documents' => true])->assertOk()->assertJsonPath('kinds.2.changed', 0)->assertJsonPath('kinds.2.imported', 3);
         $this->assertSame('070', Partner::sole()->phone, 'клиентот влезе цел, не само од фактурата');
         $this->assertSame(11999.0, (float) Document::where('external_id', '2')->value('total'));
 
         $ids = Document::orderBy('id')->pluck('id')->all();
         $this->as($u, $f)->postJson('/api/v1/r/invoices-out/-/post', ['ids' => $ids])->assertOk()->assertJsonPath('posted', 3);
-        $this->assertSame(['booked', 'booked', 'booked'], array_column($this->dok, 'state'));
+        $this->assertSame(['booked', 'booked', 'booked'], array_values($this->kajKrste()));
         $this->assertSame(1, array_count_values($this->povici)['book'], 'сите во едно барање');
         $saldo = fn () => (float) DB::table('journal_lines')->join('journal_entries as e', 'e.id', '=', 'journal_entry_id')->where('e.status', 'posted')->whereNotNull('partner_id')->sum(DB::raw('debit - credit'));
         $this->assertSame(11999.0, $saldo());
 
-        // Крсте одбива → ништо не се менува; па успешно враќање, и пак преземање.
+        // Пробниот период заврши → ништо не се менува; па успешно враќање, и пак преземање.
         $this->smeeVrati = false;
         $this->as($u, $f)->postJson("/api/v1/r/inbox/{$ids[1]}/return")->assertStatus(409);
         $this->assertSame(['posted', 11999.0], [Document::find($ids[1])->status, $saldo()]);
         $this->smeeVrati = true;
         $this->as($u, $f)->postJson("/api/v1/r/inbox/{$ids[1]}/return")->assertOk()->assertJsonPath('data.status', 'withdrawn');
-        $this->assertSame(['ready', 0.0], [$this->dok[2]['state'], $saldo()]);
+        $this->assertSame(['ready', 0.0], [$this->kajKrste()[2], $saldo()]);
         $this->as($u, $f)->postJson("/api/v1/r/inbox/{$ids[1]}/return")->assertStatus(409);
         $this->f(2, ['total' => 118, 'rows' => [['code' => 'goods', 'base' => 100, 'vat' => 18, 'tax_code' => 'И18']]]);
         $this->as($u, $f)->postJson('/api/v1/krste/refresh', ['documents' => true])->assertJsonPath('kinds.2.new', 1);
@@ -417,19 +413,18 @@ class KrsteTest extends TestCase
 
         // Сменета и тргната: уште пред да се освежи, Крсте одбива.
         $this->f(1, ['total' => 118, 'rows' => [['code' => 'goods', 'base' => 100, 'vat' => 18, 'tax_code' => 'И18']]]);
-        $this->dok[1]['state'] = 'taken';
         unset($this->dok[2]);
         $this->assertStringContainsString('сменета', $knizi(1)->assertStatus(409)->json('message'));
         $knizi(2)->assertStatus(409);
         $this->as($u, $f)->postJson('/api/v1/r/inbox/-/post', ['ids' => Document::pluck('id')->all()])->assertOk()->assertJsonPath('posted', 2)->assertJsonCount(2, 'errors');
-        $this->assertSame(['taken', 'booked', 'booked'], array_column($this->dok, 'state'));
+        $this->assertSame(['taken', 'booked', 'booked'], array_values($this->kajKrste()));
 
         Krste::osvezi($f, true);
         $beleshki = array_column($this->as($u, $f)->getJson('/api/v1/r/inbox')->assertOk()->json('data'), 'erp_note', 'external_id');
         $this->assertEquals([1 => 'сменет во Крсте', 2 => 'тргнат во Крсте', 3 => null, 4 => null], $beleshki);
         Krste::uvezi($f, 'sales_invoice', 'changed', null, $u);
         $knizi(1)->assertOk();
-        $this->assertSame(['booked', 118.0], [$this->dok[1]['state'], (float) $d(1)->total]);
+        $this->assertSame(['booked', 118.0], [$this->kajKrste()[1], (float) $d(1)->total]);
 
         // Крсте не одговара → не се книжи; а сторното не го чека.
         $this->f(5);
@@ -438,13 +433,7 @@ class KrsteTest extends TestCase
         $this->padnat = true;
         $knizi(5)->assertStatus(409);
         $this->as($u, $f)->postJson("/api/v1/journal/{$d(3)->journal_entry_id}/storno")->assertCreated();
-        $this->assertSame(['new', 'new', 'booked'], [$d(5)->status, $d(3)->status, $this->dok[3]['state']]);
-        $this->padnat = false;
-        Krste::osvezi($f, true);
-        $this->assertSame('booked', $this->dok[3]['state'], 'можеби токму сега се книжи');
-        $this->travel(11)->minutes();
-        Krste::osvezi($f, true);
-        $this->assertSame('taken', $this->dok[3]['state']);
+        $this->assertSame(['new', 'new', 'taken'], [$d(5)->status, $d(3)->status, $this->kajKrste()[3]], 'отклучена таму веднаш, без повик');
     }
 
     /** Крсте состојбата ја чита од погледот: секој чекор, раскнижувањето и избришаната база се гледаат без повик. */
@@ -523,35 +512,31 @@ class KrsteTest extends TestCase
 
         $knizi(1)->assertOk();
         $storno(1);
-        $this->assertSame(['taken', 'new'], [$this->dok[1]['state'], $d(1)->status]);
+        $this->assertSame(['taken', 'new'], [$this->kajKrste()[1], $d(1)->status]);
         $knizi(1)->assertOk();
 
-        // Прокнижена пред Крсте да знае за „прокнижена“ → се заклучува на првата проверка.
-        $this->dok[1]['state'] = 'taken';
         $this->as($u, $f)->postJson('/api/v1/krste/refresh', ['documents' => true])->assertOk()->assertJsonPath('trial', true);
-        $this->assertSame('booked', $this->dok[1]['state']);
+        $this->assertSame('booked', $this->kajKrste()[1]);
 
         // Падне ли налогот, фактурата не останува заклучена таму.
         \App\Models\PeriodLock::create(['firm_id' => $f->id, 'year' => 2027, 'month' => 1, 'locked_by' => $u->id]);
         $this->assertGreaterThanOrEqual(400, $knizi(2)->status());
-        $this->assertSame('taken', $this->dok[2]['state']);
+        $this->assertSame('taken', $this->kajKrste()[2]);
         \App\Models\PeriodLock::query()->delete();
 
-        // Сменета адреса на клиентот дава друг отисок, а фактурата е иста: не е „сменета“, и пак се заклучува со новиот.
+        // Сменета адреса на клиентот дава друг отисок, а фактурата е иста: не е „сменета“.
         $adresa = ['id' => 1, 'name' => 'Клиент 1', 'tax_id' => null, 'address' => 'Нова 5', 'country' => 'MK', 'is_foreign' => false];
-        foreach (['booked', 'taken'] as $i => $st) {
+        foreach ([0, 1] as $i) {
             $this->f(1, ['partner' => ['city' => "Г$i"] + $adresa]);
-            $this->dok[1]['state'] = $st;
             $this->as($u, $f)->postJson('/api/v1/krste/refresh', ['documents' => true])->assertJsonPath('kinds.2.changed', 0);
-            $this->assertSame('booked', $this->dok[1]['state']);
+            $this->assertSame('booked', $this->kajKrste()[1]);
         }
         // Друг износ по книжењето (прокнижена пред бравата) мора да се види.
         $sega = $this->dok[1];
         $this->f(1, ['total' => 118, 'rows' => [['code' => 'goods', 'base' => 100, 'vat' => 18, 'tax_code' => 'И18']]]);
-        $this->dok[1]['state'] = 'taken';
         $this->as($u, $f)->postJson('/api/v1/krste/refresh', ['documents' => true])->assertJsonPath('kinds.2.changed', 1);
         $this->assertSame('сменет во Крсте по книжењето', $this->as($u, $f)->getJson('/api/v1/r/inbox?q=ИФ-2027-0001')->json('data.0.erp_note'));
-        $this->assertSame('taken', $this->dok[1]['state']);
+        $this->assertSame('booked', $this->kajKrste()[1]);
         $this->dok[1] = $sega;
         Krste::osvezi($f, true);
 
@@ -559,11 +544,7 @@ class KrsteTest extends TestCase
         $this->smeeVrati = false;
         $this->as($u, $f)->postJson('/api/v1/krste/refresh', ['documents' => true])->assertJsonPath('trial', false);
         $storno(1);
-        $this->assertSame(['booked', 'new'], [$this->dok[1]['state'], $d(1)->status]);
-        $this->travel(11)->minutes();
-        $this->povici = [];
-        Krste::osvezi($f, true);
-        $this->assertNotContains('unbook', $this->povici, 'не прашува во круг');
+        $this->assertSame(['booked', 'new'], [$this->kajKrste()[1], $d(1)->status]);
         $knizi(1)->assertOk();
     }
 
@@ -580,29 +561,36 @@ class KrsteTest extends TestCase
         unset($this->dok[4]);
         $o = $this->as($u, $f)->postJson('/api/v1/krste/sales_invoice/import', ['status' => 'new'])->assertOk()->json();
         $this->assertSame([1, 4], [$o['imported'], count($o['errors'])]);
-        $this->assertSame(['ready', 'ready', 'ready', 'taken'], [$this->dok[1]['state'], $this->dok[2]['state'], $this->dok[3]['state'], $this->dok[5]['state']]);
+        $this->assertSame(['ready', 'ready', 'ready', 'taken'], [$this->kajKrste()[1], $this->kajKrste()[2], $this->kajKrste()[3], $this->kajKrste()[5]]);
         $this->assertSame(['5'], Document::pluck('external_id')->all());
         Krste::osvezi($f, true);
         $this->assertSame(3, ErpRecord::voSostojba('new')->count(), 'откликнатата веќе не се нуди');
         $this->assertNull(ErpConnection::value('last_sync_at'), 'брзата проверка не ги чита клиентите');
 
-        // Падне ли кај нас, ЕРП-от не смее да остане заклучен.
+        // Падне ли кај нас, таму останува „за книжење“.
         Document::where('external_id', '5')->update(['status' => 'posted']);
         ErpRecord::where('external_id', 5)->update(['local_id' => null]);
         $this->f(5, ['total' => 118, 'rows' => [['code' => 'goods', 'base' => 100, 'vat' => 18, 'tax_code' => 'И18']]]);
         Krste::osvezi($f, true);
         $o = $this->as($u, $f)->postJson('/api/v1/krste/sales_invoice/import', ['status' => 'new', 'ids' => [ErpRecord::where('external_id', 5)->value('id')]])->json();
         $this->assertStringContainsString('прокнижен', $o['errors'][0]['message']);
-        $this->assertSame('ready', $this->dok[5]['state']);
+        $this->assertSame('ready', $this->kajKrste()[5]);
     }
 
     public function test_izbrishana_baza_pak_gi_nudi_a_star_erp_ne_pagja(): void
     {
         [$f, $u] = $this->povrzana();
         $this->f(1);
-        $this->dok[1]['state'] = 'taken';       // заклучена од претходната база
-        Krste::osvezi($f, true);
-        $this->as($u, $f)->postJson('/api/v1/krste/sales_invoice/import', ['status' => 'new'])->assertJsonPath('imported', 1);
+        foreach ([1, 2] as $pat) {
+            Krste::osvezi($f, true);
+            $this->as($u, $f)->postJson('/api/v1/krste/sales_invoice/import', ['status' => 'new'])->assertJsonPath('imported', 1);
+            $this->assertSame('taken', $this->kajKrste()[1]);
+            if ($pat === 1) {
+                ErpRecord::query()->delete();
+                Document::query()->delete();
+                $this->assertSame('ready', $this->kajKrste()[1]);
+            }
+        }
         $this->imaDokumenti = false;
         $this->as($u, $f)->postJson('/api/v1/krste/refresh')->assertOk()->assertJsonPath('last_error', null);
 
