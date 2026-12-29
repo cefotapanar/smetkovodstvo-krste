@@ -140,6 +140,31 @@ class Pocetna(ttk.Frame):
         self._krste_prasha = False
         self._krste({**self._krste_s, "last_error": e.first() if hasattr(e, "first") else getattr(e, "message", str(e))})
 
+    # ── прашања што чекаат одговор ──────────────────────────────────────────
+
+    def _prasanja(self, ramka: ttk.Frame, site: list[dict]) -> None:
+        from .prasanja import Prasanja
+
+        gore = ttk.Frame(ramka)
+        gore.pack(fill="x", pady=(0, 6))
+        naslov = ttk.Label(gore, style="Head.TLabel")
+        naslov.pack(side="left")
+        if self.window.smee("setup"):
+            ttk.Button(gore, text="Сите со објаснување", style="Tesno.TButton", command=self._site_prasanja).pack(side="right")
+
+        def crtaj(prashanja):
+            moi = [q for q in prashanja if q["can_answer"] and not q["answered"]]
+            naslov.configure(text=f"Прашања што чекаат одговор ({len(moi)})" if moi else "✓ Сите прашања се одговорени.")
+            p.postavi(moi)
+
+        p = Prasanja(ramka, self.window, crtaj, zbieno=True)
+        p.pack(fill="both", expand=True)
+        crtaj(site)
+
+    def _site_prasanja(self) -> None:
+        self.window.kesh["potvrda_prasanja"] = True
+        self._kon("za_potvrda")
+
     def _prikazi(self, d: dict) -> None:
         import time
 
@@ -165,11 +190,17 @@ class Pocetna(ttk.Frame):
             f.bind("<Button-1>", lambda _e, s=k["screen"]: self._kon(s))
         dolu = ttk.Frame(self.telo)
         dolu.pack(fill="both", expand=True, pady=(6, 0))
-        dolu.grid_columnconfigure(0, weight=1, uniform="d")
-        dolu.grid_columnconfigure(1, weight=1, uniform="d")
+        dolu.grid_rowconfigure(0, weight=1)
+        prashanja = d.get("questions") or []
+        for i, w in enumerate((3, 4, 3) if prashanja else (1, 1)):
+            dolu.grid_columnconfigure(i, weight=w, uniform="d")
         levo, desno = ttk.Frame(dolu), ttk.Frame(dolu)
-        levo.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
-        desno.grid(row=0, column=1, sticky="nsew")
+        levo.grid(row=0, column=0, sticky="nsew", padx=(0, 16))
+        desno.grid(row=0, column=2 if prashanja else 1, sticky="nsew")
+        if prashanja:
+            sredina = ttk.Frame(dolu)
+            sredina.grid(row=0, column=1, sticky="nsew", padx=(0, 16))
+            self._prasanja(sredina, prashanja)
         ttk.Label(levo, text="Чека на тебе", style="Head.TLabel").pack(anchor="w", pady=(0, 6))
         if not d.get("todo"):
             ttk.Label(levo, text="✓ Ништо не чека книжење.", style="Ok.TLabel").pack(anchor="w")
@@ -186,7 +217,8 @@ class Pocetna(ttk.Frame):
             r = ttk.Frame(desno)
             r.pack(fill="x", pady=2)
             dena = int(x.get("days") or 0)
+            # Деновите прво: на тесен екран се сече натписот, не рокот.
+            ttk.Label(r, text="денес" if dena == 0 else f"задоцнето {-dena} д." if dena < 0 else f"за {dena} д.",
+                      style="Error.TLabel" if dena <= 5 else "Muted.TLabel").pack(side="right", padx=(8, 0))
             ttk.Label(r, text=fmt.datum(x["date"]), width=12).pack(side="left")
             ttk.Label(r, text=x["label"]).pack(side="left")
-            ttk.Label(r, text="денес" if dena == 0 else f"задоцнето {-dena} д." if dena < 0 else f"за {dena} д.",
-                      style="Error.TLabel" if dena <= 5 else "Muted.TLabel").pack(side="right")

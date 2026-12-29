@@ -303,6 +303,8 @@
 `GET home` (бројки, рокови, што чека — по дозволите), `GET lookup/accounts|partners|cost-centers`,
 `GET lookup/open-items?partner_id=*&account_id=`, `GET confirmations` (`setup`; сè што програмата претпоставила).
 
+Прашања: `questions` во `home` (отворени што корисникот смее да ги одговори) и во `confirmations` (сите) = `[{ id, side, side_name, phase, title, body, proposal, can_answer, answered, answer, answered_by, answered_at, comments }]`. `POST questions/{id}/answer` `{ body }` — без `body` се потврдува `proposal` (без предлог → 422); `POST questions/{id}/reopen`. Туѓо прашање → 403. Двата враќаат `{ questions }` (сите).
+
 ### 3.11 Извештаи 🏢
 
 `GET izvestai` — каталог по дозволите на корисникот. `GET izvestai/{клуч}?format=json|html|xlsx&…` — ист опис за

@@ -65,6 +65,9 @@ final class ProjectSync
 
                 $item->save();
             }
+
+            // Споени и тргнати прашања — само тие што никој не ги допрел.
+            ProjectItem::whereNotNull('key')->whereNotIn('key', array_column($items, 'key'))->where('status', 'open')->whereDoesntHave('comments')->delete();
         });
     }
 }

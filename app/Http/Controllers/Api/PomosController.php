@@ -24,7 +24,10 @@ use App\Moduli\Konta;
 use App\Moduli\Krste;
 use App\Moduli\Naplata;
 use App\Moduli\Obrasci;
+use App\Models\User;
 use App\Projekt\ProjectItem;
+use App\Projekt\ProjectSync;
+use App\Projekt\ProjektController;
 use App\Support\Money;
 use App\Support\Transliterator;
 use Illuminate\Http\JsonResponse;
@@ -94,7 +97,7 @@ class PomosController extends ApiController
         $sme = fn (string $k) => $u->hasPermission($k, $f);
         $denes = date('Y-m-d');
         $year = (int) date('Y');
-        $o = ['firm' => $f->name, 'date' => $denes, 'cards' => [], 'todo' => [], 'deadlines' => self::rokovi($f, $denes)];
+        $o = ['firm' => $f->name, 'date' => $denes, 'cards' => [], 'todo' => [], 'deadlines' => self::rokovi($f, $denes), 'questions' => self::prasanja($u, true)];
         $kart = function (string $l, int|string $v, string $ekran, string $opis = '') use (&$o) {
             $o['cards'][] = ['label' => $l, 'value' => is_int($v) ? Money::out($v) : $v, 'screen' => $ekran, 'note' => $opis];
         };
@@ -177,7 +180,7 @@ class PomosController extends ApiController
     }
 
     /** Сè што програмата го претпоставила додека не го потврди човек. */
-    public function zaPotvrda(): JsonResponse
+    public function zaPotvrda(Request $r): JsonResponse
     {
         $f = Firm::current();
         $potvrdeni = PostingAccount::where('firm_id', $f->id)->where('confirmed', true)->get()->map(fn ($x) => $x->kind.'.'.$x->slot)->flip();
@@ -191,7 +194,42 @@ class PomosController extends ApiController
             'parameters' => Parameter::where(fn ($q) => $q->whereNull('firm_id')->orWhere('firm_id', $f->id))->where('confirmed', false)->orderBy('key')->orderBy('valid_from')->get()
                 ->map(fn ($p) => ['id' => $p->id, 'key' => $p->key, 'key_name' => \App\Moduli\LawData::PARAMETERS_IMINJA[$p->key] ?? $p->key, 'value' => $p->value, 'valid_from' => substr((string) $p->valid_from, 0, 10), 'note' => $p->note])->all(),
             'accounts'   => $konta,
-            'questions'  => ProjectItem::where('status', 'open')->orderBy('side')->orderBy('sort')->get()->map(fn ($i) => ['id' => $i->id, 'side' => ProjectItem::SIDES[$i->side] ?? $i->side, 'phase' => $i->phase, 'title' => $i->title, 'body' => $i->body])->all(),
+            'questions'  => self::prasanja($r->user(), false),
         ]);
+    }
+
+    /** Прашањата од кодот и од почетната страница: своите прво, па по ред. `$samoMoi` = отворени што корисникот смее да ги одговори. */
+    private static function prasanja(User $u, bool $samoMoi): array
+    {
+        ProjectSync::ifChanged();
+        $strana = ProjektController::sideOf($u);
+
+        return ProjectItem::with('comments.user', 'decider')->where('kind', 'question')->when($samoMoi, fn ($q) => $q->where('status', 'open'))->orderBy('sort')->orderBy('id')->get()
+            ->filter(fn ($i) => ! $samoMoi || ProjektController::canDecide($u, $i))
+            ->sortBy(fn ($i) => [$i->isDecided() ? 1 : 0, $i->side === $strana ? 0 : 1])->values()
+            ->map(fn ($i) => [
+                'id' => $i->id, 'side' => $i->side, 'side_name' => ProjectItem::SIDES[$i->side] ?? $i->side, 'phase' => $i->phase, 'title' => $i->title, 'body' => $i->body,
+                'proposal' => $i->predlog(), 'can_answer' => ProjektController::canDecide($u, $i), 'answered' => $i->isDecided(),
+                'answer' => $i->decision, 'answered_by' => $i->deciderName(), 'answered_at' => $i->decided_at?->format('Y-m-d'),
+                'comments' => $i->comments->map(fn ($c) => ['user' => $c->user?->name, 'at' => $c->created_at->format('Y-m-d'), 'body' => $c->body])->all(),
+            ])->all();
+    }
+
+    /** Одговор на прашање; без `body` = „✔ Потврди“ (така како што работи сега). */
+    public function odgovori(Request $r, ProjectItem $item): JsonResponse
+    {
+        abort_unless(ProjektController::canDecide($r->user(), $item), 403, 'На ова прашање одговара другата страна.');
+        $d = $r->validate(['body' => ['nullable', 'string', 'max:5000']]);
+        $item->odgovori($r->user(), $d['body'] ?? null);
+
+        return response()->json(['questions' => self::prasanja($r->user(), false)]);
+    }
+
+    public function otvoriPrasanje(Request $r, ProjectItem $item): JsonResponse
+    {
+        abort_unless(ProjektController::canDecide($r->user(), $item), 403, 'На ова прашање одговара другата страна.');
+        $item->isDecided() && $item->otvoriPak($r->user());
+
+        return response()->json(['questions' => self::prasanja($r->user(), false)]);
     }
 }

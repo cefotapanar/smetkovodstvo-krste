@@ -139,32 +139,18 @@ class ProjektController extends Controller
     {
         abort_unless(self::canDecide($request->user(), $item), 403, 'Ова прашање го одлучува другата страна.');
 
-        $data = $request->validate(['body' => ['required', 'string', 'max:5000']], ['body.required' => 'Напишете ја одлуката.']);
+        $data = $request->validate(['body' => [$request->boolean('potvrdi') ? 'nullable' : 'required', 'string', 'max:5000']], ['body.required' => 'Напишете го одговорот.']);
+        // „Потврди“ го запишува предлогот и кога во полето останал започнат текст.
+        $item->odgovori($request->user(), $request->boolean('potvrdi') ? null : $data['body']);
 
-        DB::transaction(function () use ($item, $data, $request) {
-            $item->update([
-                'status' => 'decided', 'decision' => $data['body'], 'decided_by' => $request->user()->id,
-                'decided_by_name' => null, 'decided_at' => now(),
-            ]);
-        });
-
-        return redirect()->to(route('projekt').'#stavka-'.$item->id)->with('ok', 'Одлуката е запишана.');
+        return redirect()->to(route('projekt').'#stavka-'.$item->id)->with('ok', 'Одговорот е запишан.');
     }
 
     public function reopen(Request $request, ProjectItem $item): RedirectResponse
     {
         abort_unless(self::canDecide($request->user(), $item), 403);
 
-        // Старата одлука не се губи — останува како коментар, за да се знае што било.
-        DB::transaction(function () use ($item, $request) {
-            if ($item->decision) {
-                $item->comments()->create([
-                    'user_id' => $request->user()->id,
-                    'body'    => 'Отворено одново. Претходна одлука ('.($item->deciderName() ?? '—').', '.$item->decided_at?->format('d.m.Y').'): '.$item->decision,
-                ]);
-            }
-            $item->update(['status' => 'open', 'decision' => null, 'decided_by' => null, 'decided_by_name' => null, 'decided_at' => null]);
-        });
+        $item->otvoriPak($request->user());
 
         return redirect()->to(route('projekt').'#stavka-'.$item->id)->with('ok', 'Прашањето е отворено одново.');
     }
@@ -215,7 +201,12 @@ class ProjektController extends Controller
 
     public static function sideOf(User $user): ?string
     {
-        return $user->project_side ?? ($user->isSuper() ? 'owner' : null);
+        if ($user->project_side !== null || $user->isSuper()) {
+            return $user->project_side ?? 'owner';
+        }
+
+        // Пристап отворен од програмата нема „страна“: кој смее да ги менува поставките, одговара како сметководител.
+        return $user->firms()->get()->contains(fn ($f) => $user->canWrite('setup', $f)) ? 'accountant' : null;
     }
 
     public static function canDecide(User $user, ProjectItem $item): bool

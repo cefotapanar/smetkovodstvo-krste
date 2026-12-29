@@ -59,6 +59,8 @@
   .decision { background: var(--ok-soft); border: 1px solid #c7e6d2; border-radius: 6px; padding: 8px 10px; margin: 8px 0; font-size: 14px; }
   .decision .meta { font-size: 12px; color: var(--ok); margin-bottom: 2px; font-weight: 600; }
   .decision .txt { white-space: pre-line; }
+  .predlog { background: var(--accent-soft); border-radius: 6px; padding: 8px 10px; margin: 8px 0; font-size: 14px; }
+  .predlog form { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
   .comments { margin: 8px 0 4px; border-top: 1px dashed var(--line); padding-top: 6px; }
   .c { font-size: 14px; margin: 6px 0; }
   .c .meta { font-size: 12px; color: var(--muted); }
@@ -180,12 +182,12 @@
         @endphp
         <button class="tab" type="button" role="tab" data-side="{{ $side }}" aria-selected="false">
           <b>{{ \App\Projekt\ProjectItem::SIDES[$side] }}@if ($newCount)<span class="n">{{ $newCount }} ново</span>@endif</b>
-          <span>{{ $list->where('status', 'open')->count() }} отворени · {{ $list->where('status', 'decided')->count() }} одлучени</span>
+          <span>{{ $list->where('status', 'open')->count() }} отворени · {{ $list->where('status', 'decided')->count() }} одговорени</span>
         </button>
       @endforeach
     </div>
 
-    <label class="toggle"><input type="checkbox" id="hide-decided"> Скриј ги одлучените</label>
+    <label class="toggle"><input type="checkbox" id="hide-decided"> Скриј ги одговорените</label>
 
     @foreach ($order as $side)
       @php
@@ -209,7 +211,7 @@
             </summary>
             <div class="chips">
               @if ($isNew($item))<span class="chip new">НОВО</span>@endif
-              @if ($item->isDecided())<span class="chip done">✓ одлучено</span>@endif
+              @if ($item->isDecided())<span class="chip done">✓ одговорено</span>@endif
               <span class="chip">{{ \App\Projekt\ProjectItem::KINDS[$item->kind] ?? $item->kind }}</span>
               @if ($item->phase)<span class="chip">{{ $item->phase }}</span>@endif
               @if ($item->creator)<span class="chip">од {{ $item->creator->name }}</span>@endif
@@ -221,7 +223,7 @@
 
             @if ($item->isDecided())
               <div class="decision">
-                <div class="meta">Одлука · {{ $item->deciderName() ?? '—' }} · {{ $item->decided_at?->format('d.m.Y') }}</div>
+                <div class="meta">Одговор · {{ $item->deciderName() ?? '—' }} · {{ $item->decided_at?->format('d.m.Y') }}</div>
                 <div class="txt">{{ $item->decision }}</div>
               </div>
             @endif
@@ -237,6 +239,14 @@
               </div>
             @endif
 
+            @if (! $item->isDecided() && $item->predlog())
+              <div class="predlog"><b>Сега работи вака:</b> {{ $item->predlog() }}
+                @if ($canDecide($item))
+                  <form method="post" action="{{ route('projekt.decide', $item) }}">@csrf<input type="hidden" name="potvrdi" value="1"><button class="btn ok small" type="submit">✔ Потврди</button><span class="hint">или напиши поинаку подолу</span></form>
+                @endif
+              </div>
+            @endif
+
             <form class="reply" method="post" action="{{ route('projekt.comment', $item) }}">
               @csrf
               <textarea name="body" maxlength="5000" placeholder="{{ $item->isDecided() ? 'Коментар…' : 'Одговор, појаснување или прашање…' }}" aria-label="Текст"></textarea>
@@ -246,12 +256,12 @@
                   @if ($item->isDecided())
                     <button class="btn ghost small" type="submit" formaction="{{ route('projekt.reopen', $item) }}" formnovalidate>Отвори одново</button>
                   @else
-                    <button class="btn ok small" type="submit" formaction="{{ route('projekt.decide', $item) }}">Одлучи</button>
+                    <button class="btn ok small" type="submit" formaction="{{ route('projekt.decide', $item) }}">Одговори</button>
                   @endif
                 @endif
               </div>
               @if (! $item->isDecided() && $canDecide($item))
-                <div class="hint">„Одлучи“ го запишува текстот како конечна одлука.</div>
+                <div class="hint">„Одговори“ го запишува текстот како конечен одговор. „Коментирај“ само додава белешка.</div>
               @endif
             </form>
           </details>

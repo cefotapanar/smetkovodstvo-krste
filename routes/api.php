@@ -62,6 +62,8 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
                 Route::get('lookup/cost-centers', 'costCenters')->name('lookup.cost-centers');
                 Route::get('lookup/open-items', 'openItems')->name('lookup.open-items');
                 Route::get('lookup/rate', 'rate')->name('lookup.rate');
+                Route::post('questions/{item}/answer', 'odgovori')->name('questions.answer');
+                Route::post('questions/{item}/reopen', 'otvoriPrasanje')->name('questions.reopen');
                 Route::get('confirmations', 'zaPotvrda')->middleware('permission:setup')->name('confirmations');
             });
 

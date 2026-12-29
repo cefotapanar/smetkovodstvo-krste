@@ -102,7 +102,7 @@ class ProjektBoardTest extends TestCase
         $this->actingAs($owner)->get('/');
         $this->travel(1)->minutes();
 
-        $item = ProjectItem::where('key', 'adri-shemi')->first();
+        $item = ProjectItem::where('key', 'adri-rabota')->first();
         $this->actingAs($adri)->post("/projekt/stavki/{$item->id}/komentar", ['body' => 'Ќе ги поминам до петок.']);
         $this->travel(1)->minutes();
 
@@ -150,5 +150,78 @@ class ProjektBoardTest extends TestCase
         $adri->forceFill(['is_active' => false])->save();
 
         $this->actingAs($adri)->get('/')->assertRedirect('/login');
+    }
+
+    public function test_potvrda_go_zapishuva_predlogot(): void
+    {
+        $adri = $this->adri();
+        $this->actingAs($adri)->get('/')->assertSee('✔ Потврди')->assertSee('Сега работи вака:');
+        $i = ProjectItem::where('key', 'potvrdi-otkup')->first();
+
+        // Започнат текст во полето не смее да се запише како одговор кога е кликнато „Потврди“.
+        $this->actingAs($adri)->post("/projekt/stavki/{$i->id}/odluka", ['potvrdi' => 1, 'body' => 'почнав да пиш'])->assertRedirect();
+        $this->assertSame('Потврдено: '.$i->predlog(), $i->fresh()->decision);
+        $this->assertSame($adri->id, $i->fresh()->decided_by);
+
+        // Без предлог нема што да се потврди.
+        $bez = ProjectItem::where('key', 'adri-pocetna')->first();
+        $this->actingAs($adri)->post("/projekt/stavki/{$bez->id}/odluka", ['potvrdi' => 1])->assertSessionHasErrors('body');
+        $this->assertFalse($bez->fresh()->isDecided());
+    }
+
+    public function test_sekoe_prashanje_ima_edinstven_kluc_i_strana(): void
+    {
+        $s = require ProjectSync::file();
+        $this->assertCount(count($s), array_unique(array_column($s, 'key')));
+        foreach ($s as $x) {
+            $this->assertArrayHasKey($x['side'], ProjectItem::SIDES);
+            $this->assertLessThanOrEqual(20, mb_strlen($x['phase'] ?? ''), $x['key']);
+        }
+    }
+
+    public function test_trgnato_prashanje_ischeznuva_samo_ako_e_nedopreno(): void
+    {
+        ProjectSync::run();
+        $nov = fn (string $k, string $st) => ProjectItem::create(['key' => $k, 'side' => 'accountant', 'kind' => 'question', 'title' => $k, 'status' => $st]);
+        $nov('staro-prazno', 'open');
+        $nov('staro-odgovoreno', 'decided');
+        $nov('staro-so-komentar', 'open')->comments()->create(['body' => 'важно']);
+        ProjectItem::create(['side' => 'owner', 'kind' => 'question', 'title' => 'рачно', 'status' => 'open']);
+
+        ProjectSync::run();
+        $this->assertSame(['staro-odgovoreno', 'staro-so-komentar'], ProjectItem::where('key', 'like', 'staro-%')->orderBy('id')->pluck('key')->all());
+        $this->assertTrue(ProjectItem::where('title', 'рачно')->exists());
+    }
+
+    public function test_prashanjata_vo_programata(): void
+    {
+        [$f] = $this->ledgerFirm();
+        $owner = $this->makeSuper();
+        $adri = $this->makeUser(['name' => 'Адри']);          // отворена од програмата: без „страна“
+        $this->grant($adri, $f, ['setup', 'setup.write']);
+        $gleda = $this->makeUser();
+        $this->grant($gleda, $f, ['setup']);
+
+        $moi = collect($this->as($adri, $f)->getJson('/api/v1/home')->assertOk()->json('questions'));
+        $this->assertNotEmpty($moi);
+        $this->assertSame(['accountant'], $moi->pluck('side')->unique()->values()->all());
+        $this->assertSame([], $this->as($gleda, $f)->getJson('/api/v1/home')->json('questions'));
+
+        $q = $moi->firstWhere('proposal', '!=', null);
+        $r = collect($this->as($adri, $f)->postJson("/api/v1/questions/{$q['id']}/answer")->assertOk()->json('questions'))->firstWhere('id', $q['id']);
+        $this->assertTrue($r['answered']);
+        $this->assertSame(['Потврдено: '.$q['proposal'], 'Адри'], [$r['answer'], $r['answered_by']]);
+        $this->assertCount($moi->count() - 1, $this->as($adri, $f)->getJson('/api/v1/home')->json('questions'));
+
+        $this->as($adri, $f)->postJson("/api/v1/questions/{$q['id']}/reopen")->assertOk();
+        $bez = $moi->firstWhere('proposal', null);
+        $this->as($adri, $f)->postJson("/api/v1/questions/{$bez['id']}/answer")->assertStatus(422);
+        $this->as($adri, $f)->postJson("/api/v1/questions/{$bez['id']}/answer", ['body' => 'Во Excel.'])->assertOk();
+        $this->assertSame('Во Excel.', ProjectItem::find($bez['id'])->decision);
+
+        $negovo = ProjectItem::where('side', 'owner')->where('status', 'open')->first();
+        $this->as($adri, $f)->postJson("/api/v1/questions/{$negovo->id}/answer", ['body' => 'x'])->assertForbidden();
+        $this->as($gleda, $f)->postJson("/api/v1/questions/{$q['id']}/answer")->assertForbidden();
+        $this->as($owner, $f)->postJson("/api/v1/questions/{$negovo->id}/answer", ['body' => 'Да.'])->assertOk();
     }
 }

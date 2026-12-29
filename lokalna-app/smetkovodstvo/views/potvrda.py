@@ -6,11 +6,11 @@
 
 from __future__ import annotations
 
-import tkinter as tk
 from tkinter import ttk
 
 from ..format import datum
-from ..ui import nav, theme, widgets
+from ..ui import nav, widgets
+from ..ui.prasanja import Prasanja
 from .base import Screen
 from .forma import RecordDialog
 from .osnova import danes
@@ -30,7 +30,7 @@ class Screen(Screen):  # noqa: F811
         nb.pack(fill="both", expand=True)
         self.p_r, self.k_r, self.q_r = (ttk.Frame(nb, padding=10) for _ in range(3))
         self.nb = nb
-        for r, t in ((self.p_r, "Законски износи"), (self.k_r, "Конта во шемите"), (self.q_r, "Отворени прашања")):
+        for r, t in ((self.p_r, "Законски износи"), (self.k_r, "Конта во шемите"), (self.q_r, "Прашања")):
             nb.add(r, text=t)
         self.pis = self.window.smee("setup.write")
         k = ttk.Frame(self.p_r)
@@ -45,9 +45,15 @@ class Screen(Screen):  # noqa: F811
         widgets.grupa_kopcinja(k, [("🧩 Отвори шема", self._shema, "Контата еден по еден (двоен клик).")])
         self.k_t = widgets.DataTable(self.k_r, [{"key": "label", "text": "Шема", "width": 300}, {"key": "open", "text": "Непотврдени конта", "width": 150, "anchor": "e"}, {"key": "total", "text": "Вкупно", "width": 90, "anchor": "e"}], height=16, on_activate=lambda _i: self._shema())
         self.k_t.pack(fill="both", expand=True)
+        self.q_w = Prasanja(self.q_r, self.window, self._prasanja)
+        self.q_w.pack(fill="both", expand=True)
+        if self.window.kesh.pop("potvrda_prasanja", False):
+            nb.select(2)
         self.vrzi_taster("<F5>", lambda _e: self.load())
 
     def pri_vrakjanje(self) -> None:
+        if self.window.kesh.pop("potvrda_prasanja", False):
+            self.nb.select(2)
         self.osvezi_tivko()
 
     def load(self) -> None:
@@ -59,22 +65,11 @@ class Screen(Screen):  # noqa: F811
         self.k_t.set_rows([{"id": x["kind"], "label": x["label"], "open": x["open"], "total": x["total"], "_tags": () if x["open"] else ("ok_row",)} for x in r["accounts"]], zadrzi=True)
         self.nb.tab(0, text=f"Законски износи ({len(r['parameters'])})")
         self.nb.tab(1, text=f"Конта во шемите ({sum(x['open'] for x in r['accounts'])})")
-        self.nb.tab(2, text=f"Отворени прашања ({len(r['questions'])})")
-        for w in self.q_r.winfo_children():
-            w.destroy()
-        ttk.Label(self.q_r, style="Muted.TLabel", text="Се одговара на почетната страница (smetkovodstvo.krste.mk).").pack(anchor="w", pady=(0, 6))
-        t = tk.Text(self.q_r, wrap="word", relief="flat", bg=theme.C["surface"], fg=theme.C["fg"], font=theme.FONTS["base"], padx=10, pady=8)
-        sk = ttk.Scrollbar(self.q_r, orient="vertical", command=t.yview)
-        t.configure(yscrollcommand=sk.set)
-        sk.pack(side="right", fill="y")
-        t.pack(fill="both", expand=True)
-        t.tag_configure("n", font=theme.FONTS["bold"])
-        t.tag_configure("s", foreground=theme.C["muted"])
-        for q in r["questions"]:
-            t.insert("end", q["title"] + "\n", "n")
-            t.insert("end", ("за Адри" if q["side"] == "accountant" else "за Стефан") + "\n", "s")
-            t.insert("end", (q["body"] or "") + "\n\n")
-        t.configure(state="disabled")
+        self._prasanja(r["questions"])
+
+    def _prasanja(self, site: list) -> None:
+        self.q_w.postavi(site)
+        self.nb.tab(2, text=f"Прашања ({sum(not x['answered'] for x in site)})")
 
     def _izbran(self) -> dict | None:
         x = self.par.get(str(self.p_t.selected_id()))
