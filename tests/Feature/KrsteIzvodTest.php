@@ -156,6 +156,19 @@ class KrsteIzvodTest extends TestCase
         $this->assertSame([0, 1], [BankStatementFile::count(), ErpRecord::ofFirm($this->f)->voSostojba('skipped')->where('kind', 'bank_statement')->count()]);
     }
 
+    public function test_nelogichna_provizija_od_kartichki_cheka_proverka(): void
+    {
+        $this->linii[1]['fee'] = 878;       // исплатата е врзана за погрешен ден
+        $this->uvezi();
+        $s = BankStatement::firstOrFail();
+        $this->assertSame([null, 'in', 980.0, null, false], $this->konta($s)[3]);
+        $this->assertCount(6, $this->konta($s));
+
+        $this->linii[1]['fee'] = 20;        // поправено во Крсте → само се дополнува
+        $this->uvezi('changed')->assertJsonPath('imported', 1);
+        $this->assertSame([['108', 'in', 980.0, null, false], ['108', 'in', 20.0, null, true], ['446', 'out', 20.0, null, true]], array_slice($this->konta($s->fresh()), 3, 3));
+    }
+
     public function test_bez_original_ili_skrshen_ne_vleguva(): void
     {
         $this->sha = str_repeat('0', 64);

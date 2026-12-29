@@ -183,6 +183,11 @@ final class KrsteIzvodi
         if ($slot) {
             $o = [['account_id' => Konta::id($f, 'banka', $slot), 'partner_id' => null] + $r];
             $fee = Money::cents($l['fee'] ?? 0);
+            if ($slot === 'karticki' && isset($l['fee']) && ($fee <= 0 || $fee * 20 > Money::cents($r['amount']) + $fee)) {
+                // Провизијата е околу 2 %. Нула или над 5 % значи дека исплатата во Крсте е врзана за погрешен ден:
+                // останува без конто, а штом таму се поправи, сама се дополнува.
+                return [['account_id' => null, 'partner_id' => null] + $r];
+            }
             if ($slot === 'karticki' && $r['direction'] === 'in' && $fee > 0) {
                 // Банката легнува нето. Побарувањето од картички се затвора цело, а разликата е провизија.
                 $o[] = ['account_id' => $o[0]['account_id'], 'amount' => Money::db($fee), 'netted' => true, 'purpose' => 'Картички: задржана провизија'] + $o[0];

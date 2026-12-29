@@ -100,19 +100,20 @@
 - `GET api/v1/smetkovodstvo/bank-statements/{id}/file` → оригиналните бајти (`text/plain`), непроменети. Нема датотека → 404.
 
 ```json
-{ "id": 171, "number": "257", "date": "2026-12-25", "account": "210069338400173", "currency": "MKD", "opening": 819704.00, "closing": 893631.00,
+{ "id": 171, "number": "257", "date": "2026-12-25", "account": "210000000000000", "currency": "MKD", "opening": 819704.00, "closing": 893631.00,
   "file": { "name": "DpsStatement28122026110325.txt", "sha256": "…", "size": 2310 },
   "lines": [
     { "n": 0, "in": 12500.00, "out": 0, "code": "220", "partner": { … како во документ … },
       "documents": [{ "kind": "sales_invoice", "id": 412, "number": "ИФ-2026-0370", "amount": 12500.00 }],
-      "purpose": null, "days": [], "expense": null, "note": "" } ] }
+      "purpose": null, "days": [], "note": "" } ] }
 ```
 
 - `file` е `null` кога оригиналот го нема; тогаш изводот се гледа, а не се презема.
 - `n` = редоследот на ставката во датотеката (од 0), како што ја чита увозот. Не се знае сигурно → `null`, па тука се спарува по износ и насока.
-- `purpose`: `vat` (уплата на ДДВ), `retail_days` (дневен пазар; `days` = деновите), `card_payout` (исплата од картички; `days` = `[{date, amount}]`, `fee` = провизијата што банката ја задржала), `bank_fee`, `expense`
-  (`expense`: `{ "type": "Струја", "description": "…" }`), инаку `null`.
-- `documents[].number` кај влезна фактура е бројот НА ДОБАВУВАЧОТ, како во `purchase_invoice`.
+- `purpose`: `vat` (уплата на ДДВ), `retail_days` (дневен пазар; `days` = деновите), `card_payout` (исплата од картички; `days` = `[{date, amount}]`, `fee` = провизијата што банката ја задржала;
+  0 или над 5 % = таму е врзана за погрешен ден → кај нас останува без конто), `bank_fee`, `expense` (само кога сите документи се трошоци), инаку `null`.
+- Трошокот е документ: `{ "kind": "expense", "id", "number", "type": "Струја", "amount" }` — еден ред знае да носи и фактура и трошок. Збирот на `documents` може да е помал од редот.
+- `documents[].number` кај влезна фактура е бројот НА ДОБАВУВАЧОТ, како во `purchase_invoice`; може да е празен (`own_number` = нашиот).
 
 ## Рачна проба
 
