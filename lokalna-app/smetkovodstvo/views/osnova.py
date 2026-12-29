@@ -338,7 +338,7 @@ class Spisok(ListScreen):
             return
         if self.window.krste_proben:
             if widgets.confirm(self.window, f"Да се раскнижи „{self.ime_zapis(z)}“?\n\nНалогот {z['entry']['label']} се сторнира, а записот пак чека книжење."
-                               + ("\nФактурата се отклучува во Крсте." if z.get("source") == "erp" else "")):
+                               + ("\nВо Крсте се отклучува." if z.get("source") == "erp" else "")):
                 self.povik(f"journal/{z['entry']['id']}/storno", {"description": f"Раскнижено: {self.ime_zapis(z)}"[:500]},
                            po=lambda _r: self.load_so("Раскнижено — пак чека книжење."))
             return

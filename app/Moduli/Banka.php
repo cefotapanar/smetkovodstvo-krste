@@ -382,6 +382,49 @@ final class Banka
 
     public static function post(BankStatement $s, User $user): JournalEntry
     {
+        $r = self::postSite([$s], $user);
+
+        return $r['greshki'][$s->id] ?? null ? throw $r['greshki'][$s->id] : $r['nalozi'][$s->id];
+    }
+
+    /**
+     * Единствениот пат до налогот, како `Dokumenti::postSite`: прво се гледа дали изводот е средосан, па Крсте се
+     * согласува и го заклучува, па секој во своја трансакција.
+     *
+     * @param  iterable<BankStatement>  $izvodi
+     * @return array{nalozi: array<int, JournalEntry>, greshki: array<int, ValidationException|DocumentLocked>}
+     */
+    public static function postSite(iterable $izvodi, User $user): array
+    {
+        $nalozi = $greshki = $pagja = [];
+        foreach ($izvodi as $s) {
+            if ($s->status === 'new' && ($x = $s->rows->firstWhere('account_id', null))) {
+                $greshki[$s->id] = ValidationException::withMessages(['rows' => "Ставка {$x->line_no}".($x->cp_name ? " ({$x->cp_name})" : '').' нема конто.']);
+            }
+        }
+        $greshki += Krste::proknizi(collect($izvodi)->reject(fn ($s) => isset($greshki[$s->id])));
+        try {
+            foreach ($izvodi as $s) {
+                if (isset($greshki[$s->id])) {
+                    continue;
+                }
+                $pagja[$s->id] = $s->id;
+                try {
+                    $nalozi[$s->id] = self::knizi($s, $user);
+                    unset($pagja[$s->id]);
+                } catch (ValidationException|DocumentLocked $e) {
+                    $greshki[$s->id] = $e;
+                }
+            }
+        } finally {
+            Krste::otkluci($pagja, KrsteIzvodi::VID);
+        }
+
+        return ['nalozi' => $nalozi, 'greshki' => $greshki];
+    }
+
+    private static function knizi(BankStatement $s, User $user): JournalEntry
+    {
         return DB::transaction(function () use ($s, $user) {
             \App\Actions\Ledger\Counters::lock(Firm::findOrFail($s->firm_id), 'chain');
             $s = BankStatement::whereKey($s->id)->lockForUpdate()->firstOrFail();

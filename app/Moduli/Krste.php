@@ -5,6 +5,7 @@ namespace App\Moduli;
 use App\Actions\Journal\StornoEntry;
 use App\Exceptions\DocumentLocked;
 use App\Models\AuditLog;
+use App\Models\BankStatement;
 use App\Models\Document;
 use App\Models\ErpConnection;
 use App\Models\ErpRecord;
@@ -15,6 +16,7 @@ use App\Models\PartnerAccount;
 use App\Models\User;
 use App\Support\Money;
 use App\Support\Smetka;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -41,7 +43,7 @@ final class Krste
         'item'     => ['label' => 'Артикли', 'pat' => 'items', 'screen' => 'artikli'],
         'sales_invoice' => ['label' => 'Излезни фактури', 'pat' => 'documents/sales_invoice', 'screen' => 'fakturi', 'doc' => true],
         'purchase_invoice' => ['label' => 'Влезни фактури', 'pat' => 'documents/purchase_invoice', 'screen' => 'vlezni', 'doc' => true],
-        // Не е „документ“: нема „Книжи“ ни брава таму — `KrsteIzvodi`.
+        // Не е „документ“ (своја табела, своја дозвола), а ланецот му е ист од кога ЕРП-от го дава „Книжи“ и за извод — `lanec`.
         KrsteIzvodi::VID => ['label' => 'Изводи', 'pat' => 'bank-statements', 'screen' => 'izvodi', 'dozvola' => 'bank'],
     ];
 
@@ -58,6 +60,27 @@ final class Krste
     public static function vidovi(bool $dokumenti): array
     {
         return array_keys(array_filter(self::VIDOVI, fn ($v) => ! empty($v['doc']) === $dokumenti));
+    }
+
+    /**
+     * Дали видот оди со „Книжи“ таму: означен → преземен → прокнижен = заклучен. Изводите се додадени подоцна, па
+     * додека ЕРП-от не праќа `trial` со нив, се нудат сите и ништо не се заклучува (2.339.0).
+     */
+    public static function lanec(Firm $f, string $vid): bool
+    {
+        return ! empty(self::VIDOVI[$vid]['doc']) || ($vid === KrsteIzvodi::VID && Cache::rememberForever(self::kluchLanec($f),
+            fn () => ErpRecord::ofFirm($f)->where('kind', $vid)->where('data', 'like', '%"hash":%')->exists()));
+    }
+
+    private static function kluchLanec(Firm $f): string
+    {
+        return "krste.lanec.izvod.{$f->id}";
+    }
+
+    /** Нашите записи од видот. */
+    private static function nashi(Firm $f, string $vid): Builder
+    {
+        return $vid === KrsteIzvodi::VID ? BankStatement::where('firm_id', $f->id) : Document::where('firm_id', $f->id)->where('kind', $vid);
     }
 
     public const ZAGLAVIE = 'X-Smetkovodstvo-Kluc';
@@ -149,7 +172,7 @@ final class Krste
             $site = [];
             $proben = null;
             foreach (self::VIDOVI as $vid => $v) {
-                if ($samoDokumenti && empty($v['doc'])) {
+                if ($samoDokumenti && ! self::lanec($f, $vid)) {
                     continue;
                 }
                 $site[$vid] = [];
@@ -163,6 +186,9 @@ final class Krste
                         $site[$vid][(int) $r['id']] = $r;
                     }
                     $proben = $o['trial'] ?? $proben;
+                    if ($vid === KrsteIzvodi::VID && isset($o['trial'])) {
+                        Cache::forever(self::kluchLanec($f), true);
+                    }
                     $sled = $o['next'] ?? null;
                     if ($sled !== null && (int) $sled <= $po) {
                         throw ValidationException::withMessages(['krste' => 'Крсте врати неочекуван одговор.']);
@@ -186,8 +212,8 @@ final class Krste
         if ($proben !== null && $proben !== self::proben($f)) {
             Cache::forever(self::kluchProben($f), (bool) $proben);
         }
-        foreach (self::vidovi(true) as $vid) {
-            self::izramni($f, $vid, $site[$vid] ?? []);
+        foreach (array_keys($site) as $vid) {
+            self::lanec($f, $vid) && self::izramni($f, $vid, $site[$vid]);
         }
     }
 
@@ -210,7 +236,7 @@ final class Krste
     {
         $zakluceni = array_keys(array_filter($zapisi, fn ($r) => ($r['state'] ?? '') === 'booked'));
         $e = fn () => ErpRecord::ofFirm($f)->where('kind', $vid)->whereNotNull('local_id')->where('gone', false);
-        $statusi = fn ($q, string $op) => $q->whereIn('local_id', Document::where('firm_id', $f->id)->where('kind', $vid)->where('status', $op, 'posted')->select('id'));
+        $statusi = fn ($q, string $op) => $q->whereIn('local_id', self::nashi($f, $vid)->where('status', $op, 'posted')->select('id'));
 
         $treba = $statusi($e(), '=')->whereNotIn('external_id', $zakluceni)->whereColumn('imported_hash', 'hash')->get();
         if ($treba->isNotEmpty() && ($c = ErpConnection::ofFirm($f)->first())) {
@@ -218,20 +244,20 @@ final class Krste
         }
         // ⚠ Не веднаш: налогот што токму сега се книжи е заклучен таму, а тука уште „нов“.
         if ($zakluceni && self::proben($f)) {
-            self::otkluci($statusi($e(), '!=')->whereIn('external_id', $zakluceni)->where('updated_at', '<', now()->subMinutes(10))->pluck('local_id')->all());
+            self::otkluci($statusi($e(), '!=')->whereIn('external_id', $zakluceni)->where('updated_at', '<', now()->subMinutes(10))->pluck('local_id')->all(), $vid);
         }
     }
 
     // ── книжење: бравата во Крсте ───────────────────────────────────────────
 
-    /** @return array<int, array> ид во ЕРП-от → одговорот; `book` носи отисок на преземената верзија */
-    private static function prati(ErpConnection $c, string $vid, string $sto, \Illuminate\Support\Collection $zapisi): array
+    /** @return array<int, array> ид во ЕРП-от → одговорот; `book` носи отисок на преземената верзија, `take` на понудената */
+    public static function prati(ErpConnection $c, string $vid, string $sto, \Illuminate\Support\Collection $zapisi): array
     {
         $o = [];
         foreach ($zapisi->chunk(self::PO_DOKUMENTI) as $del) {
             ErpRecord::whereIn('id', $del->pluck('id'))->update(['updated_at' => now()]);
-            $telo = $sto === 'unbook' ? ['ids' => $del->pluck('external_id')->values()->all()]
-                : ['documents' => $del->map(fn ($e) => ['id' => $e->external_id, 'hash' => $e->imported_data['hash'] ?? ''])->values()->all()];
+            $telo = in_array($sto, ['unbook', 'release'], true) ? ['ids' => $del->pluck('external_id')->values()->all()]
+                : ['documents' => $del->map(fn ($e) => ['id' => $e->external_id, 'hash' => ($sto === 'take' ? $e->data : $e->imported_data)['hash'] ?? ''])->values()->all()];
             $o += collect(self::zemi($c->url, $c->token, self::VIDOVI[$vid]['pat'].'/'.$sto, telo: $telo)['data'] ?? [])->keyBy('id')->all();
         }
 
@@ -242,14 +268,16 @@ final class Krste
      * Пред налогот: секој преземен документ се потврдува и се заклучува во Крсте. Сменет таму, тргнат
      * или Крсте не одговара → не се книжи (нема од каде да се знае дали е ист). Другите не прашуваат ништо.
      *
-     * @param  iterable<Document>  $dokumenti
+     * @param  iterable<Document|BankStatement>  $dokumenti  од ист модел
      * @return array<int, DocumentLocked>  ид на документот → зошто не смее
      */
     public static function proknizi(iterable $dokumenti): array
     {
         $ne = [];
-        $grupi = collect($dokumenti)->filter(fn ($d) => $d->source === 'erp' && in_array($d->status, ['new', 'checked'], true) && ! empty(self::VIDOVI[$d->kind]['doc']))
-            ->groupBy(fn ($d) => "{$d->firm_id}|{$d->kind}");
+        // Изводот може да е и увезен од датотека, па подоцна врзан со оној од Крсте — затоа таму изворот не се гледа.
+        $grupi = collect($dokumenti)->filter(fn ($d) => in_array($d->status, ['new', 'checked'], true) && ($d instanceof BankStatement
+            ? self::lanec(Firm::findOrFail($d->firm_id), KrsteIzvodi::VID) : $d->source === 'erp' && ! empty(self::VIDOVI[$d->kind]['doc'])))
+            ->groupBy(fn ($d) => "{$d->firm_id}|".($d instanceof BankStatement ? KrsteIzvodi::VID : $d->kind));
         foreach (self::ima() ? $grupi : [] as $kluch => $del) {
             [$firma, $vid] = explode('|', $kluch);
             $zapisi = ErpRecord::where('firm_id', $firma)->where('kind', $vid)->whereIn('local_id', $del->pluck('id'))->get();
@@ -280,14 +308,17 @@ final class Krste
      * Непрокнижен документ не смее да остане заклучен во Крсте (сторно, паднат налог). Не фрла:
      * што не поминало сега, го дофаќа `izramni`. Во живо Крсте одбива — таму останува заклучен.
      *
-     * @param  list<int>|array<int, int>  $ids  наши документи
+     * @param  list<int>|array<int, int>  $ids  наши документи (или изводи, со `$vid`)
      */
-    public static function otkluci(array $ids): void
+    public static function otkluci(array $ids, ?string $vid = null): void
     {
         if ($ids === [] || ! self::ima()) {
             return;
         }
-        $zapisi = ErpRecord::whereIn('kind', self::vidovi(true))->whereIn('local_id', Document::whereIn('id', $ids)->where('source', 'erp')->where('status', '!=', 'posted')->select('id'))->get();
+        $zapisi = $vid === KrsteIzvodi::VID
+            ? ErpRecord::where('kind', $vid)->whereIn('local_id', BankStatement::whereIn('id', $ids)->where('status', '!=', 'posted')->select('id'))->get()
+                ->filter(fn ($e) => self::lanec(Firm::findOrFail($e->firm_id), $vid))
+            : ErpRecord::whereIn('kind', self::vidovi(true))->whereIn('local_id', Document::whereIn('id', $ids)->where('source', 'erp')->where('status', '!=', 'posted')->select('id'))->get();
         foreach ($zapisi->groupBy(fn ($e) => "{$e->firm_id}|{$e->kind}") as $kluch => $del) {
             [$firma, $vid] = explode('|', $kluch);
             if ($c = ErpConnection::where('firm_id', $firma)->first()) {
@@ -314,8 +345,8 @@ final class Krste
         $ima = ErpRecord::ofFirm($f)->where('kind', $vid)->get()->keyBy('external_id');
         $novi = [];
         $dok = ! empty(self::VIDOVI[$vid]['doc']);
-        $knizeni = $dok ? Document::where('firm_id', $f->id)->where('kind', $vid)->where('source', 'erp')->where('status', 'posted')->pluck('id')->flip() : collect();
         $izvod = $vid === KrsteIzvodi::VID;
+        $knizeni = $dok || $izvod ? self::nashi($f, $vid)->when($dok, fn ($q) => $q->where('source', 'erp'))->where('status', 'posted')->pluck('id')->flip() : collect();
         $chekaat = $izvod ? KrsteIzvodi::nedovrsheni($f)->flip() : collect();
         foreach ($zapisi as $id => $r) {
             $brava = $dok && ($r['state'] ?? '') === 'booked';
@@ -333,8 +364,9 @@ final class Krste
             }
             // Прокнижена, а во Крсте му ја смениле адресата на клиентот: отисокот е друг, износите се исти — не е „сменета“.
             $samoKlient = $e->local_id !== null && $e->imported_hash !== $h && ($brava || $knizeni->has($e->local_id)) && self::istaBezKlient($e->imported_data, $r);
-            // Изводот кај нас е средосан: распределбата што таму се менува подоцна веќе не нè засега.
-            $samoKlient = $samoKlient || ($izvod && $e->local_id !== null && $e->imported_hash !== $h && ! $chekaat->has($e->local_id));
+            if ($izvod && $e->local_id !== null && $e->imported_hash !== $h) {
+                $samoKlient = KrsteIzvodi::neMenuva($e->imported_data, $r, $knizeni->has($e->local_id), $chekaat->has($e->local_id));
+            }
             if ($samoKlient || $e->hash !== $h || $e->gone || ($koristen && ! $e->offered)) {
                 $e->update(['data' => $r, 'hash' => $h, 'label' => $ime, 'gone' => false, 'offered' => $e->offered || $koristen]
                     + ($samoKlient ? ['imported_hash' => $h, 'imported_data' => $r] : []));
@@ -364,7 +396,7 @@ final class Krste
         $o = ['connected' => $c !== null, 'url' => $c?->url, 'last_sync_at' => $c?->last_sync_at?->toIso8601String(), 'last_error' => $c?->last_error,
             'trial' => $c !== null && self::proben($f), 'kinds' => []];
         foreach ($c ? self::VIDOVI : [] as $k => $v) {
-            $red = ['key' => $k, 'label' => $v['label'], 'screen' => $v['screen'], 'doc' => ! empty($v['doc']), 'permission' => self::dozvola($k)];
+            $red = ['key' => $k, 'label' => $v['label'], 'screen' => $v['screen'], 'doc' => ! empty($v['doc']), 'chain' => self::lanec($f, $k), 'permission' => self::dozvola($k)];
             foreach (array_keys(ErpRecord::SOSTOJBI) as $s) {
                 $red[$s] = ErpRecord::ofFirm($f)->where('kind', $k)->voSostojba($s)->count();
             }
@@ -635,29 +667,31 @@ final class Krste
     }
 
     /** Преземен документ назад во ЕРП-от: прокнижениот се сторнира, таму се отклучува, и пак се нуди. */
-    public static function vrati(Document $d, User $u): void
+    public static function vrati(Document|BankStatement $d, User $u): void
     {
         $f = Firm::findOrFail($d->firm_id);
-        $e = $d->source === 'erp' && ! empty(self::VIDOVI[$d->kind]['doc']) ? ErpRecord::ofFirm($f)->where('kind', $d->kind)->where('local_id', $d->id)->first() : null;
+        $izvod = $d instanceof BankStatement;
+        $vid = $izvod ? KrsteIzvodi::VID : $d->kind;
+        $e = ($izvod || $d->source === 'erp') && isset(self::VIDOVI[$vid]) && self::lanec($f, $vid) ? ErpRecord::ofFirm($f)->where('kind', $vid)->where('local_id', $d->id)->first() : null;
         if ($e === null) {
-            throw new DocumentLocked('Документот не е преземен од Крсте.');
+            throw new DocumentLocked($izvod ? 'Изводот не е означен со „Книжи“ во Крсте — нема што да се врати.' : 'Документот не е преземен од Крсте.');
         }
         $c = ErpConnection::ofFirm($f)->first() ?? throw ValidationException::withMessages(['krste' => 'Врската со Крсте не е поставена.']);
 
-        DB::transaction(function () use ($d, $u, $e, $c) {
-            $d = Document::with('entry')->whereKey($d->id)->firstOrFail();
+        DB::transaction(function () use ($d, $u, $e, $c, $izvod, $vid) {
+            $d = $d->newQuery()->with('entry')->whereKey($d->id)->firstOrFail();
             if ($d->status === 'posted') {
                 app(StornoEntry::class)->run($d->entry, $u, null, "Вратен во Крсте: {$d->number}");
             }
-            $d = Document::whereKey($d->id)->lockForUpdate()->firstOrFail();
+            $d = $d->newQuery()->whereKey($d->id)->lockForUpdate()->firstOrFail();
             if ($d->journal_entry_id !== null) {
                 throw new DocumentLocked('Документот штотуку е прокнижен — пробај пак.');
             }
-            $d->update(['status' => 'withdrawn']);
+            // Изводот се чита одново од оригиналот, а бројот му е единствен по сметка — затоа не останува „повлечен“.
+            $izvod ? $d->delete() : $d->update(['status' => 'withdrawn']);
             $e->update(['local_id' => null, 'imported_hash' => null, 'imported_data' => null, 'imported_at' => null, 'skipped_at' => null]);
             // Последно: ако Крсте не одговори или одбие, сè погоре се враќа.
-            $o = self::zemi($c->url, $c->token, self::VIDOVI[$d->kind]['pat'].'/release', telo: ['ids' => [$e->external_id]]);
-            $r = collect($o['data'] ?? [])->firstWhere('id', $e->external_id);
+            $r = self::prati($c, $vid, 'release', collect([$e]))[$e->external_id] ?? null;
             if (empty($r['ok'])) {
                 throw new DocumentLocked(($r['message'] ?? null) ?: 'Крсте не го отклучи документот.');
             }

@@ -38,6 +38,13 @@ class KrsteIzvodTest extends TestCase
 
     private bool $nemaFajl = false;
 
+    /** Состојбата во Крсте кога изводот оди со „Книжи“: null = ЕРП-от уште нема ланец, '' = не е означен. */
+    private ?string $lanec = null;
+
+    private bool $proben = true;
+
+    private array $povici = [];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -54,15 +61,44 @@ class KrsteIzvodTest extends TestCase
         Http::fake(function (Request $r) use ($kupuvac) {
             $pat = parse_url($r->url(), PHP_URL_PATH);
 
+            if ($this->lanec !== null && preg_match('~/bank-statements/(take|book|unbook|release)$~', $pat, $m)) {
+                return $this->naLanec($m[1], $r);
+            }
+            if ($this->lanec === '' && str_ends_with($pat, '/bank-statements')) {
+                return Http::response(['data' => [], 'next' => null, 'trial' => $this->proben]);
+            }
+
             return match (true) {
                 str_ends_with($pat, '/bank-statements/9/file') => $this->nemaFajl ? Http::response('', 404) : Http::response($this->fajl),
-                str_ends_with($pat, '/bank-statements') => Http::response(['next' => null, 'data' => [['id' => 9, 'number' => '5', 'date' => '2026-05-04', 'account' => '210064531010119', 'currency' => 'MKD', 'opening' => 1, 'closing' => 2,
+                str_ends_with($pat, '/bank-statements') => Http::response(($this->lanec !== null ? ['trial' => $this->proben] : []) + ['next' => null, 'data' => [($this->lanec !== null ? ['state' => $this->lanec, 'hash' => $this->otisok()] : []) + ['id' => 9, 'number' => '5', 'date' => '2026-05-04', 'account' => '210064531010119', 'currency' => 'MKD', 'opening' => 1, 'closing' => 2,
                     'file' => $this->nemaFajl ? null : ['name' => 'DpsStatement.txt', 'sha256' => $this->sha ?? hash('sha256', $this->fajl), 'size' => 1], 'lines' => $this->linii]]]),
                 str_ends_with($pat, '/customers') => Http::response(['next' => null, 'data' => [$kupuvac + ['used' => true, 'city' => 'Скопје']]]),
                 str_ends_with($pat, '/items') => Http::response(['data' => [], 'next' => null]),
                 default => Http::response(['message' => 'нема'], 404),
             };
         });
+    }
+
+    /** Како `hash` во договорот: чија е ставката, без врските со фактури. */
+    private function otisok(): string
+    {
+        return md5(json_encode(array_map(fn ($l) => [$l['n'], $l['partner']['id'] ?? null, $l['purpose'], $l['fee'] ?? null], $this->linii)));
+    }
+
+    private function naLanec(string $sto, Request $r)
+    {
+        $this->povici[] = $sto;
+        $ok = true;
+        if (in_array($sto, ['take', 'book'], true)) {
+            $ok = $this->lanec !== '' && $r['documents'][0]['hash'] === $this->otisok();
+            $this->lanec = $ok && $this->lanec !== 'booked' ? ['take' => 'taken', 'book' => 'booked'][$sto] : $this->lanec;
+        } elseif ($this->lanec === 'booked' && ! $this->proben) {
+            $ok = false;
+        } elseif ($this->lanec !== '') {
+            $this->lanec = $sto === 'release' ? 'ready' : ($this->lanec === 'booked' ? 'taken' : $this->lanec);
+        }
+
+        return Http::response(['data' => [['id' => 9, 'ok' => $ok, 'message' => $ok ? null : 'Крсте одби.']]]);
     }
 
     private function api(string $m, string $p, array $d = []): \Illuminate\Testing\TestResponse
@@ -154,6 +190,85 @@ class KrsteIzvodTest extends TestCase
         // Избришан кај нас → не се нуди веднаш пак.
         $this->api('DELETE', "r/bank-statements/{$s->id}")->assertOk();
         $this->assertSame([0, 1], [BankStatementFile::count(), ErpRecord::ofFirm($this->f)->voSostojba('skipped')->where('kind', 'bank_statement')->count()]);
+    }
+
+    public function test_lanec_kako_kaj_fakturite(): void
+    {
+        $this->linii[3] = ['n' => 3, 'in' => 0, 'out' => 500, 'partner' => ['id' => 71, 'name' => 'Купувач ДОО'], 'purpose' => null, 'documents' => []];
+        $this->lanec = '';
+        $this->uvezi()->assertJsonPath('imported', 0);          // без „Книжи“ таму не се нуди
+        $this->lanec = 'ready';
+        $this->uvezi()->assertJsonPath('imported', 1);
+        $this->assertSame('taken', $this->lanec);
+        $s = BankStatement::sole();
+
+        // Врзана уплата со фактура по преземањето: се нуди, ја менува само таа ставка, а книжењето не чека на неа.
+        $this->linii[3]['documents'] = [['kind' => 'purchase_invoice', 'id' => 5, 'number' => '88/26', 'amount' => 500]];
+        $s->rows()->where('doc_number', 'ИФ-1')->update(['account_id' => $this->acc($this->f, '449')]);
+        $this->uvezi('changed')->assertJsonPath('imported', 1);
+        $k = $this->konta($s->fresh());
+        $this->assertSame([['449', 'in', 1180.0, 'ИФ-1', false], ['220', 'out', 500.0, '88/26', false], 8], [$k[0], $k[7], count($k)]);
+
+        // Сменета содржина таму, а тука уште старата → Крсте одбива и ништо не се книжи.
+        $this->linii[2]['purpose'] = null;
+        $this->api('POST', "r/bank-statements/{$s->id}/post")->assertStatus(409);
+        $this->assertSame('new', $s->fresh()->status);
+        $this->linii[2]['purpose'] = 'bank_fee';
+
+        $this->api('POST', 'r/bank-statements/-/post', ['ids' => [$s->id]])->assertJsonPath('posted', 1);
+        $this->assertSame('booked', $this->lanec);
+
+        // Прокнижен: нова врска таму не го прави „сменет“, а пробното „Раскнижи“ го отклучува.
+        $this->linii[0]['documents'] = [];
+        $this->api('POST', 'krste/refresh', ['documents' => true])->assertOk();
+        $this->assertSame(0, ErpRecord::ofFirm($this->f)->where('kind', 'bank_statement')->voSostojba('changed')->count());
+        $this->api('POST', "journal/{$s->fresh()->journal_entry_id}/storno", ['description' => 'x'])->assertSuccessful();
+        $this->assertSame(['taken', 'new'], [$this->lanec, $s->fresh()->status]);
+
+        // Назад во Крсте: и прокнижен, во еден чекор; тука го нема, а пак се нуди.
+        $this->api('POST', "r/bank-statements/{$s->id}/post")->assertOk();
+        $this->api('POST', "r/bank-statements/{$s->id}/return")->assertOk();
+        $this->assertSame(['ready', 0], [$this->lanec, BankStatement::count()]);
+        $this->uvezi()->assertJsonPath('imported', 1);
+
+        // Во живо: прокнижениот не се враќа, и сторното не поминува наполовина.
+        $s = BankStatement::sole();
+        $this->api('POST', "r/bank-statements/{$s->id}/post")->assertOk();
+        $this->proben = false;
+        $this->api('POST', "r/bank-statements/{$s->id}/return")->assertStatus(409);
+        $this->assertSame(['booked', 'posted'], [$this->lanec, $s->fresh()->status]);
+    }
+
+    public function test_nesredeniot_ne_odi_ni_do_krste(): void
+    {
+        $this->lanec = 'ready';
+        $this->uvezi()->assertJsonPath('imported', 1);
+        $s = BankStatement::sole();
+        $this->povici = [];
+        $this->api('POST', "r/bank-statements/{$s->id}/post")->assertStatus(422);
+        $this->assertSame([], $this->povici);
+        // Откликнат во Крсте → не се книжи, иако тука е средосан.
+        $s->rows()->whereNull('account_id')->update(['account_id' => $this->acc($this->f, '449')]);
+        $this->lanec = '';
+        $this->api('POST', 'krste/refresh')->assertOk();
+        $this->api('POST', "r/bank-statements/{$s->id}/post")->assertStatus(409);
+        $this->assertSame('new', $s->fresh()->status);
+    }
+
+    /** ЕРП-от ја добива состојбата подоцна: веќе преземените не се удвојуваат и се книжат по „Книжи“ таму. */
+    public function test_premin_od_bez_lanec(): void
+    {
+        $this->linii[3]['partner'] = ['id' => 71, 'name' => 'Купувач ДОО'];
+        $this->linii[3]['n'] = 3;
+        $this->uvezi()->assertJsonPath('imported', 1);
+        $s = BankStatement::sole();
+        $this->lanec = '';
+        $this->api('POST', 'krste/refresh')->assertOk();
+        $this->api('POST', "r/bank-statements/{$s->id}/post")->assertStatus(409);
+        $this->lanec = 'ready';
+        $this->api('POST', 'krste/refresh', ['documents' => true])->assertOk();
+        $this->api('POST', "r/bank-statements/{$s->id}/post")->assertOk();
+        $this->assertSame(['booked', 1], [$this->lanec, BankStatement::count()]);
     }
 
     public function test_nepoznata_denarska_smetka_se_dodava_sama(): void

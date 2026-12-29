@@ -356,7 +356,7 @@
 | `POST krste/{вид}/skip` | `partners.write` | `{ ids, skip }` |
 | `GET krste/sales_invoice` · `POST …/import` · `…/skip` | `inbox` · `inbox.write` | ист облик; увезена фактура чека во `r/inbox`; во ЕРП-от се заклучува дури со `r/inbox/{id}/post` (409 кога е сменета, тргната или Крсте не одговара). Редот во `r/inbox` носи `erp_note` |
 | `GET krste/purchase_invoice` … | `inbox` · `inbox.write` | исто; одбива без број од добавувачот и девизна од домашен добавувач. Курсот е НБРСМ, оној од ЕРП-от е во `data.erp_rate` |
-| `GET krste/bank_statement` · `POST …/import` · `…/skip` | `bank` · `bank.write` | увозот е по 25 (`remaining` = уште колку; повикај пак); без оригинал не влегува; веќе внесен извод само се дополнува. Во ЕРП-от ништо не се заклучува. „Сменет“ е само додека кај нас има ставка без конто |
+| `GET krste/bank_statement` · `POST …/import` · `…/skip` | `bank` · `bank.write` | увозот е по 25 (`remaining` = уште колку; повикај пак); без оригинал не влегува; веќе внесен извод само се дополнува. `chain` во `GET krste` = ЕРП-от дава „Книжи“ и за изводи: тогаш книжењето го заклучува таму, а `POST r/bank-statements/{id}/return` го враќа (тука се брише) |
 | `POST r/inbox/{id}/arrange` (и `r/invoices-in/…`) | `….write` | „Распореди“: `{tax_date?, rows: [{id, code, account_id?, cost_center_id?, tax_code_id}]}`; износите не се менуваат, кај `С`/`А` шифра ДДВ-то го пресметува серверот. Редот во списокот носи `unset` (колку ставки чекаат) и `foreign`; филтер `origin=domestic\|foreign` |
 | `POST r/inbox/{id}/return` | `inbox.write` | назад во ЕРП-от: прокнижениот се сторнира, таму се отклучува; 409 кога ЕРП-от одбие |
 

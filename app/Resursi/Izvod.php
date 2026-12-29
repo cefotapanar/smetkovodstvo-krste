@@ -26,7 +26,7 @@ class Izvod extends Resurs
 
     public string $model = BankStatement::class;
 
-    public array $actions = ['preview', 'post'];
+    public array $actions = ['preview', 'post', 'return'];
 
     public array $collectionActions = ['import', 'post'];
 
@@ -128,20 +128,23 @@ class Izvod extends Resurs
         return $s->fresh();
     }
 
+    /** Назад во Крсте: прокнижениот се сторнира, таму се отклучува и пак се нуди; тука изводот го нема. */
+    public function doReturn(BankStatement $s, Request $r): array
+    {
+        Krste::vrati($s, $r->user());
+
+        return ['message' => 'Изводот е вратен во Крсте.'];
+    }
+
     /** Повеќе изводи по датум; што не може, се кажува и останатите продолжуваат. */
     public function allPost(Request $r): array
     {
         $ids = $r->validate(['ids' => ['required', 'array', 'max:500'], 'ids.*' => ['integer']])['ids'];
-        $ok = 0;
-        $greshki = [];
-        foreach (BankStatement::ofFirm()->where('status', 'new')->whereIn('id', $ids)->orderBy('date')->orderBy('id')->get() as $s) {
-            try {
-                Banka::post($s, $r->user());
-                $ok++;
-            } catch (ValidationException|DocumentLocked $e) {
-                $greshki[] = ['id' => $s->id, 'label' => $this->name($s), 'message' => $e instanceof ValidationException ? $e->validator->errors()->first() : $e->getMessage()];
-            }
-        }
+        $site = BankStatement::ofFirm()->with('rows')->where('status', 'new')->whereIn('id', $ids)->orderBy('date')->orderBy('id')->get();
+        $o = Banka::postSite($site, $r->user());
+        $ok = count($o['nalozi']);
+        $greshki = $site->filter(fn ($s) => isset($o['greshki'][$s->id]))->map(fn ($s) => ['id' => $s->id, 'label' => $this->name($s),
+            'message' => ($e = $o['greshki'][$s->id]) instanceof ValidationException ? $e->validator->errors()->first() : $e->getMessage()])->values()->all();
 
         return ['message' => "Прокнижени: {$ok}".($greshki ? ', непрокнижени: '.count($greshki) : '').'.', 'posted' => $ok, 'errors' => $greshki];
     }

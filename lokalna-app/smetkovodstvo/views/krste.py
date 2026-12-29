@@ -126,7 +126,7 @@ class Screen(Screen):  # noqa: F811
             self.tabela.destroy()
         self.tabela = widgets.DataTable(self.t_ramka, columns=KOLONI[self.vid], height=20, selectmode="extended", on_select=lambda _i: self._kopcinja())
         self.tabela.pack(fill="both", expand=True)
-        self.pomos.configure(text="Износите се од оригиналот на банката, од Крсте е само чија е ставката." if self.vid == "bank_statement" else "Во Крсте се заклучува дури кога тука ќе се прокнижи." if self._k().get("doc") else "Ctrl или Shift + клик за повеќе редови.")
+        self.pomos.configure(text="Во Крсте се заклучува дури кога тука ќе се прокнижи." if self._lanec() else "Износите се од оригиналот на банката, од Крсте е само чија е ставката." if self.vid == "bank_statement" else "Ctrl или Shift + клик за повеќе редови.")
 
     def _k(self) -> dict:
         return next((k for k in self.s.get("kinds") or [] if k["key"] == self.vid), {})
@@ -229,7 +229,7 @@ class Screen(Screen):  # noqa: F811
             else:
                 d.update(vid=VIDOVI.get(d["kind"], d["kind"]), ddv=stapka(d["vat_rate"]))
             red.append(d)
-        self._lokalni = {str(z["id"]): z["local_id"] for z in r["data"]} if self._k().get("doc") else {}
+        self._lokalni = {str(z["id"]): z["local_id"] for z in r["data"]} if self._lanec() else {}
         izbrani = self.tabela.selected_ids()
         self.tabela.set_rows(red, zadrzi=True)
         self.tabela.select_ids(izbrani)     # тивкото освежување не смее да го изгуби изборот
@@ -274,7 +274,7 @@ class Screen(Screen):  # noqa: F811
     def _kopcinja(self) -> None:
         st = self.sostojba()
         n, izb = self._broj(st), len(self.tabela.selected_ids())
-        dok, pis = self._k().get("doc"), bool(self._k()) and krste.smee_uvoz(self.window, self._k())
+        dok, pis = self._lanec(), bool(self._k()) and krste.smee_uvoz(self.window, self._k())
         smee = pis and st in ("new", "changed")
         if dok and pis and st == "imported":
             self.vrati_k.pack(side="left", padx=(0, 6), after=self.preskokni_k)
@@ -323,18 +323,23 @@ class Screen(Screen):  # noqa: F811
         ids, vid, da = [int(i) for i in self.tabela.selected_ids()], self.vid, self.sostojba() != "skipped"
         self.fetch(work=lambda: self.api.post(f"krste/{vid}/skip", {"ids": ids, "skip": da}), done=lambda r: (self.status(r["message"]), self.load()), fail=self._ne_uspea)
 
+    def _lanec(self) -> bool:
+        """Видот оди со „Книжи“ во Крсте — таму се заклучува и таму се враќа."""
+        return bool(self._k().get("doc") or self._k().get("chain"))
+
     def vrati(self) -> None:
         ids = [self._lokalni[i] for i in self.tabela.selected_ids() if i in self._lokalni]
         if not ids or not widgets.confirm(self.window, f"Да се вратат во Крсте ({len(ids)})?\n\nПрокнижените прво се сторнираат. Во Крсте се отклучуваат и пак може да се менуваат."):
             return
         self.vrati_k.configure(state="disabled")
         self.status("Враќам…")
+        resurs = "bank-statements" if self.vid == "bank_statement" else "inbox"
 
         def rabota():
             greshki = []
             for i in ids:
                 try:
-                    self.api.post(f"r/inbox/{i}/return", {}, timeout=60)
+                    self.api.post(f"r/{resurs}/{i}/return", {}, timeout=60)
                 except Exception as e:  # noqa: BLE001 — другите продолжуваат, оваа се кажува на крај
                     greshki.append(e.first() if hasattr(e, "first") else getattr(e, "message", str(e)))
             return greshki

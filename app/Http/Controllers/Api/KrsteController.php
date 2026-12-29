@@ -49,7 +49,7 @@ class KrsteController extends ApiController
         $d = $r->validate(['status' => ['nullable', Rule::in(array_keys(ErpRecord::SOSTOJBI))], 'q' => ['nullable', 'string', 'max:100']]);
         $s = $d['status'] ?? 'new';
         $v = trim((string) ($d['q'] ?? ''));
-        $p = ErpRecord::ofFirm()->where('kind', $kind)->voSostojba($s)->baraj($v)->when(in_array($kind, Krste::vidovi(true), true), fn ($q) => $q->orderByDesc('external_id'), fn ($q) => $q->orderBy('label')->orderBy('id'))->paginate($this->poStrana($r));
+        $p = ErpRecord::ofFirm()->where('kind', $kind)->voSostojba($s)->baraj($v)->when(in_array($kind, [...Krste::vidovi(true), \App\Moduli\KrsteIzvodi::VID], true), fn ($q) => $q->orderByDesc('external_id'), fn ($q) => $q->orderBy('label')->orderBy('id'))->paginate($this->poStrana($r));
 
         return response()->json([
             'data' => Krste::redovi(Firm::current(), $kind, $p->items()),

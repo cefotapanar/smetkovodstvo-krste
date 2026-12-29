@@ -18,8 +18,11 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Банкарските изводи од Крсте. Износите се од ОРИГИНАЛОТ на банката, прочитан тука; од Крсте е само
- * чија е ставката (клиент, фактури, пазар, картички). Таму ништо не се заклучува, па подоцнежна
- * измена таму никогаш не менува ставка што тука веќе има конто.
+ * чија е ставката (клиент, фактури, пазар, картички). Освежувањето ја менува само ставката што се сменила ТАМУ;
+ * што човекот средил тука, а таму е исто, останува негово.
+ *
+ * Ланецот е како кај фактурите (`Krste::lanec`): „Книжи“ таму → преземен → прокнижен = заклучен таму. Врзување уплата со
+ * фактура НЕ е дел од `hash`: уплатите се врзуваат и по книжењето, и тоа не смее да ја запре работата во Крсте.
  */
 final class KrsteIzvodi
 {
@@ -79,7 +82,15 @@ final class KrsteIzvodi
         foreach ($ostanati ? [] : $bez as $e) {
             $greshki[] = ['id' => $e->id, 'label' => $e->label, 'message' => 'Оригиналот од банката го нема во Крсте — прикачи го таму, па провери повторно.'];
         }
-        foreach ($so->take(self::NAEDNASH) as $e) {
+        $del = $so->take(self::NAEDNASH);
+        $dal = Krste::lanec($f, self::VID) && $del->isNotEmpty() ? Krste::prati($c, self::VID, 'take', $del) : null;
+        $pusti = collect();
+        foreach ($del as $e) {
+            if ($dal !== null && empty($dal[$e->external_id]['ok'])) {
+                $greshki[] = ['id' => $e->id, 'label' => $e->label, 'message' => ($dal[$e->external_id]['message'] ?? null) ?: 'Крсте не го даде изводот — провери повторно.'];
+
+                continue;
+            }
             try {
                 $bajti = Krste::fajl($c, "bank-statements/{$e->external_id}/file");
                 if (! hash_equals((string) $e->data['file']['sha256'], hash('sha256', $bajti))) {
@@ -90,13 +101,20 @@ final class KrsteIzvodi
                     if ($sega === null) {
                         return 0;       // двоен клик или втор компјутер
                     }
-                    Krste::prezemen($sega, self::eden($f, $u, $sega->data, $bajti));
+                    if ($sega->hash !== $e->hash) {
+                        throw ValidationException::withMessages(['krste' => 'Сменет во меѓувреме — преземи го пак.']);
+                    }
+                    Krste::prezemen($sega, self::eden($f, $u, $sega->data, $bajti, $sega->local_id ? $sega->imported_data : null));
 
                     return 1;
                 }, 3);
             } catch (ValidationException $x) {
                 $greshki[] = ['id' => $e->id, 'label' => $e->label, 'message' => $x->validator->errors()->first()];
+                $dal !== null && $e->local_id === null && $pusti->push($e);
             }
+        }
+        if ($pusti->isNotEmpty()) {
+            rescue(fn () => Krste::prati($c, self::VID, 'release', $pusti), report: false);
         }
         if ($n) {
             AuditLog::note('преземање од Крсте', 'bank-statements', null, "Изводи: {$n}");
@@ -105,7 +123,7 @@ final class KrsteIzvodi
         return ['imported' => $n, 'errors' => $greshki, 'remaining' => $ostanati];
     }
 
-    private static function eden(Firm $f, User $u, array $d, string $bajti): int
+    private static function eden(Firm $f, User $u, array $d, string $bajti, ?array $staro = null): int
     {
         $ne = fn (string $t) => ValidationException::withMessages(['file' => $t]);
         $i = collect((new Mt940Parser)->parse(Banka::tekst($bajti)))->first(fn ($x) => $x['izvod_broj'] === (string) $d['number'] && $x['account'] === ($d['account'] ?? null))
@@ -129,7 +147,7 @@ final class KrsteIzvodi
             if (Money::cents($s->closing) !== Money::cents($i['closing'] ?? 0)) {
                 throw $ne("Извод {$s->number}/{$s->year} веќе е внесен, но со друга крајна состојба.");
             }
-            $s->status === 'new' && self::dopolni($f, $u, $s, $redovi);
+            $s->status === 'new' && self::dopolni($f, $u, $s, $redovi, self::smeneti($staro, $d, $i['entries']));
         }
         BankStatementFile::zachuvaj($s, $bajti, $d['file']['name'] ?? null);
 
@@ -153,9 +171,85 @@ final class KrsteIzvodi
         return $ba;
     }
 
-    /** Само нераспределените ставки: што човекот веќе го средил, останува негово. */
-    private static function dopolni(Firm $f, User $u, BankStatement $s, array $redovi): void
+    /** Што од Крсте значи нешто за книгите; остатокот (адреса на клиент, белешка) не го прави изводот „сменет“. */
+    private static function kluch(?array $l): string
     {
+        return json_encode([$l['partner']['id'] ?? null, $l['purpose'] ?? null, Money::cents($l['fee'] ?? 0),
+            array_map(fn ($d) => [$d['kind'], $d['number'] ?? null, Money::cents($d['amount'] ?? 0)], $l['documents'] ?? [])], JSON_UNESCAPED_UNICODE);
+    }
+
+    /**
+     * Дали промената таму нема што да смени тука. Без ланец (`hash`) — само ако тука уште нешто чека конто. Со ланец:
+     * кај прокнижен важи `hash` (таму е заклучен, но уплатите и понатаму се врзуваат), кај непрокнижен — секоја разлика по ставка.
+     */
+    public static function neMenuva(?array $staro, array $novo, bool $knizen, bool $cheka): bool
+    {
+        if (! isset($novo['hash'], $staro['hash'])) {
+            return ! $cheka;
+        }
+
+        return $novo['hash'] === $staro['hash'] && ($knizen || array_map(self::kluch(...), $novo['lines'] ?? []) === array_map(self::kluch(...), $staro['lines'] ?? []));
+    }
+
+    /** @return array<int, list<string>|null> ставките од банката што Крсте ги сменило: null = чија е, инаку само врските (броевите какви што беа) */
+    private static function smeneti(?array $staro, array $novo, array $stavki): array
+    {
+        if (! isset($novo['hash'], $staro['hash'])) {
+            return [];
+        }
+
+        $o = [];
+        foreach (array_keys($stavki) as $n) {
+            [$a, $b] = [self::linija($staro['lines'] ?? [], $stavki, $n), self::linija($novo['lines'] ?? [], $stavki, $n)];
+            if (self::kluch($a) !== self::kluch($b)) {
+                $o[$n] = self::kluch(['documents' => []] + ($a ?? [])) === self::kluch(['documents' => []] + ($b ?? [])) ? self::broevi($a['documents'] ?? []) : null;
+            }
+        }
+
+        return $o;
+    }
+
+    private static function broevi(iterable $x, string $k = 'number'): array
+    {
+        return collect($x)->pluck($k)->map(fn ($b) => trim((string) $b))->filter()->sort()->values()->all();
+    }
+
+    /** Нашите редови по ставка од банката (една уплата знае да е три реда); null = човекот ги прередил. */
+    private static function poStavka(BankStatement $s, array $redovi): ?array
+    {
+        $ost = $s->rows->values()->all();
+        $o = [];
+        foreach ($redovi as $n => [$r]) {
+            $c = Money::cents($r['amount']);
+            while ($c > 0 && $ost && ! $ost[0]->netted && $ost[0]->direction === $r['direction']) {
+                $o[$n][] = $x = array_shift($ost);
+                $c -= Money::cents($x->amount);
+            }
+            if ($c !== 0) {
+                return null;
+            }
+            while ($ost && $ost[0]->netted) {
+                $o[$n][] = array_shift($ost);
+            }
+        }
+
+        return $ost ? null : $o;
+    }
+
+    /** Нераспределените ставки, и оние што ги сменило Крсте: што човекот веќе го средил, останува негово. */
+    private static function dopolni(Firm $f, User $u, BankStatement $s, array $redovi, array $smeneti): void
+    {
+        if ($smeneti) {
+            $po = self::poStavka($s, $redovi) ?? throw ValidationException::withMessages(['rows' => 'Изводот е сменет во Крсте, а ставките тука се прередени рачно — избриши го и преземи го пак.']);
+            foreach ($smeneti as $n => $broevi) {
+                // Само врската е друга, а човекот тука веќе ја врзал поинаку → неговото останува.
+                if ($broevi === null || self::broevi($po[$n] ?? [], 'doc_number') === $broevi) {
+                    $po[$n] = $redovi[$n][1];
+                }
+            }
+            Banka::save($f, $u, ['rows' => array_merge(...array_map(fn ($g) => array_map(fn ($x) => is_array($x) ? $x : $x->only(Banka::RED), $g), $po))], $s);
+            $s->load('rows');
+        }
         $rows = [];
         $smeneto = false;
         foreach ($s->rows as $x) {
