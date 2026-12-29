@@ -423,7 +423,7 @@ class Sandace(Dokumenti):
 
     def uvezi(self) -> None:
         """Документи во обликот од KONEKTOR.md — истата врата како преземањето."""
-        p = filedialog.askopenfilename(parent=self.window, title="Документи (JSON)", filetypes=[("JSON", "*.json"), ("Сите", "*.*")])
+        p = filedialog.askopenfilename(parent=widgets.najgoren(self.window), title="Документи (JSON)", filetypes=[("JSON", "*.json"), ("Сите", "*.*")])
         if not p:
             return
         try:

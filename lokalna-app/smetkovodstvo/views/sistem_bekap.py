@@ -16,7 +16,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, ttk
 
-from ..ui import avto_bekap
+from ..ui import avto_bekap, widgets
 from .base import Screen
 
 #: Ширина на текстот на страницата (и на цртата меѓу деловите).
@@ -92,7 +92,7 @@ class Bekap(Screen):
             self.status("Бекап веќе се симнува — почекај да заврши.")
             return
         pat = filedialog.asksaveasfilename(
-            parent=self.window, title="Зачувај бекап", initialdir=self.papka.get(),
+            parent=widgets.najgoren(self.window), title="Зачувај бекап", initialdir=self.papka.get(),
             initialfile=avto_bekap.ime_datoteka(), defaultextension=".sql",
             filetypes=[("SQL бекап", "*.sql"), ("Сите датотеки", "*.*")])
         if not pat:
@@ -120,7 +120,7 @@ class Bekap(Screen):
     # ── автоматски ──────────────────────────────────────────────────────────
 
     def _izberi_papka(self) -> None:
-        p = filedialog.askdirectory(parent=self.window, initialdir=self.papka.get(), title="Папка за бекапи")
+        p = filedialog.askdirectory(parent=widgets.najgoren(self.window), initialdir=self.papka.get(), title="Папка за бекапи")
         if p:
             self.papka.set(str(Path(p)))
             self._zachuvaj_avto()

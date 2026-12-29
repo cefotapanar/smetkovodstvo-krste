@@ -563,6 +563,9 @@ class Pregled(tk.Toplevel):
     def __init__(self, parent, pdf: bytes, naslov: str, vid: str = "dokument", cfg=None,
                  ime_pdf: str = "dokument.pdf", po_pecatenje=None, kopii: int | None = None,
                  kopii_opis: str = ""):
+        # ⚠ ДЕТЕ на најгорниот прозорец, не само `transient`: отворен налог го држи згработ,
+        # а кликови тогаш добиваат само тој и неговите деца.
+        parent = widgets.najgoren(parent)
         super().__init__(parent)
         import pypdfium2 as pdfium
 

@@ -92,7 +92,7 @@ class Screen(Spisok):
 
     def _csv(self) -> None:
         i = self._idja()
-        pat = filedialog.asksaveasfilename(parent=self.window, defaultextension=".csv", initialfile=f"nalozi-{danes()}.csv", filetypes=[("CSV", "*.csv")]) if i else ""
+        pat = filedialog.asksaveasfilename(parent=widgets.najgoren(self.window), defaultextension=".csv", initialfile=f"nalozi-{danes()}.csv", filetypes=[("CSV", "*.csv")]) if i else ""
         if pat:
             def po(r):
                 with open(pat, "w", encoding="utf-8-sig", newline="") as f:

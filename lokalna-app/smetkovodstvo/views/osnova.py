@@ -381,7 +381,8 @@ class Prozorec(tk.Toplevel):
         super().__init__(ekran.window)
         self.ekran, self.window, self.api = ekran, ekran.window, ekran.api
         self.title(naslov)
-        self.transient(ekran.window)
+        nad = widgets.najgoren(ekran.window)
+        self.transient(nad)
         visina = min(visina, self.winfo_screenheight() - 110)
         shirina = min(shirina, self.winfo_screenwidth() - 40)
         self.geometry(f"{shirina}x{visina}")
@@ -393,7 +394,7 @@ class Prozorec(tk.Toplevel):
         self.telo = ttk.Frame(self, padding=(12, 10, 12, 4))
         self.telo.pack(fill="both", expand=True)
         self.bind("<Escape>", lambda _e: self.destroy())
-        widgets.center_on(self, ekran.window)
+        widgets.center_on(self, nad)
         widgets.zemi_grab(self)
         self.focus_set()
 

@@ -20,16 +20,36 @@ from typing import Any
 from . import theme
 
 
+def najgoren(parent: tk.Misc) -> tk.Misc:
+    """
+    Прозорецот што е НАЈГОРЕ: отворениот дијалог (тој го држи згработ), инаку прозорецот на `parent`.
+
+    ⚠ Дијалог, преглед или порака врзани за главниот прозорец додека над него стои друг
+    дијалог (отворен налог) излегуваат ПОД него и не примаат кликови — изгледа како да не
+    се случило ништо (29.12.2026: „Печати“ од налог). Екраните затоа смеат да дадат
+    `ekran.window`; кој е над него, се гледа тука.
+    """
+    try:
+        gore = parent.grab_current()
+        if gore is not None:
+            gore = gore.winfo_toplevel()
+            if gore.winfo_viewable():
+                return gore
+    except (tk.TclError, KeyError):
+        pass        # KeyError: згработ го држи паѓачка листа — неа Tkinter не ја знае
+    return parent.winfo_toplevel()
+
+
 def error(parent, message: str, title: str = "Грешка") -> None:
-    messagebox.showerror(title, message, parent=parent)
+    messagebox.showerror(title, message, parent=najgoren(parent))
 
 
 def info(parent, message: str, title: str = "Информација") -> None:
-    messagebox.showinfo(title, message, parent=parent)
+    messagebox.showinfo(title, message, parent=najgoren(parent))
 
 
 def confirm(parent, message: str, title: str = "Потврди") -> bool:
-    return messagebox.askyesno(title, message, parent=parent)
+    return messagebox.askyesno(title, message, parent=najgoren(parent))
 
 
 def require(widget, var: tk.Variable | None = None, getter: Callable | None = None,
@@ -67,7 +87,7 @@ def ask_text(parent, title: str, prompt: str, initial: str = "") -> str | None:
     """Едно поле за внес. `None` кога човекот ќе откаже."""
     from tkinter import simpledialog
 
-    return simpledialog.askstring(title, prompt, initialvalue=initial, parent=parent)
+    return simpledialog.askstring(title, prompt, initialvalue=initial, parent=najgoren(parent))
 
 
 def choose(parent, title: str, options, poraka: str = "") -> object | None:
@@ -89,7 +109,8 @@ def choose(parent, title: str, options, poraka: str = "") -> object | None:
     prozorec = tk.Toplevel(parent)
     prozorec.title(title)
     prozorec.resizable(True, True)
-    prozorec.transient(parent.winfo_toplevel())
+    nad = najgoren(parent)
+    prozorec.transient(nad)
 
     izbor = {"value": None}
 
@@ -124,8 +145,8 @@ def choose(parent, title: str, options, poraka: str = "") -> object | None:
 
     prozorec.update_idletasks()
     prozorec.geometry(f"560x{min(420, prozorec.winfo_reqheight())}")
-    center_on(prozorec, parent.winfo_toplevel())
-    zgrabi(prozorec)
+    center_on(prozorec, nad)
+    zemi_grab(prozorec)
     lista.focus_set()
     prozorec.wait_window(prozorec)
 
@@ -1662,7 +1683,8 @@ class FormDialog(tk.Toplevel):
         self.result: Any = None
         self.saved = False
 
-        self.transient(master.winfo_toplevel())
+        nad = najgoren(master)
+        self.transient(nad)
         self.resizable(True, False)
 
         # ⚠ Формата за артикл е подолга од екран: со полињата за веб-шоп бара
@@ -1725,7 +1747,7 @@ class FormDialog(tk.Toplevel):
             return
         self.update_idletasks()
         self.geometry(f"{width}x{self._visina()}")
-        center_on(self, master.winfo_toplevel())
+        center_on(self, nad)
         zemi_grab(self)
         self.panel.focus_first()
         # Табелите во формата знаат по прикажувањето да побараат лизгач (уште еден ред).

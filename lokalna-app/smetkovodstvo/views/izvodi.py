@@ -66,7 +66,7 @@ class Screen(Spisok):
         return [("⬇ Увези MT940…", self.uvezi, "Една или повеќе датотеки од е-банкарство. Веќе увезен извод се прескокнува.")]
 
     def uvezi(self) -> None:
-        pati = filedialog.askopenfilenames(parent=self.window, title="Изводи MT940", filetypes=[("Изводи", "*.txt *.sta *.940 *.mt940 *.mt *.swi"), ("Сите", "*.*")])
+        pati = filedialog.askopenfilenames(parent=widgets.najgoren(self.window), title="Изводи MT940", filetypes=[("Изводи", "*.txt *.sta *.940 *.mt940 *.mt *.swi"), ("Сите", "*.*")])
         if not pati:
             return
 

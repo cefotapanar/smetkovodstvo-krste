@@ -95,7 +95,7 @@ class Plati(Spisok):
             return
 
         def po(r):
-            pat = filedialog.asksaveasfilename(parent=self.window, initialfile=r["name"], defaultextension=".xml", filetypes=[("XML", "*.xml")])
+            pat = filedialog.asksaveasfilename(parent=widgets.najgoren(self.window), initialfile=r["name"], defaultextension=".xml", filetypes=[("XML", "*.xml")])
             if pat:
                 Path(pat).write_text(r["content"], encoding="utf-8")
                 self.status(f"Зачувано: {pat}")
