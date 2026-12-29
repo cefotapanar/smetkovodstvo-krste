@@ -18,6 +18,17 @@ class ErpRecord extends Model
 
     protected $casts = ['data' => 'array', 'imported_data' => 'array', 'offered' => 'boolean', 'gone' => 'boolean', 'imported_at' => 'datetime', 'skipped_at' => 'datetime'];
 
+    protected static function booted(): void
+    {
+        // Крсте ја споредува верзијата што ја имаме со својата (`KrstePogled`). Кај влезна неговиот број е `own_number`.
+        static::saving(function (self $e): void {
+            if ($e->imported_data && ! in_array($e->kind, ['customer', 'item'], true) && \App\Moduli\Krste::imaPogled()) {
+                $e->taken_hash = $e->imported_data['hash'] ?? null;
+                $e->taken_number = mb_substr((string) ($e->imported_data['own_number'] ?? $e->imported_data['number'] ?? ''), 0, 60) ?: null;
+            }
+        });
+    }
+
     public const SOSTOJBI = ['new' => 'Нови', 'changed' => 'Сменети', 'rest' => 'Без документи', 'skipped' => 'Прескокнати', 'imported' => 'Преземени'];
 
     public function scopeVoSostojba(Builder $q, string $s): Builder

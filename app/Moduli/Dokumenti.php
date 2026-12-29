@@ -137,6 +137,7 @@ final class Dokumenti
                 }
             }
         } finally {
+            Krste::neSeKnizi($pagja);
             Krste::otkluci($pagja);     // паднат налог не смее да ја остави фактурата заклучена
         }
 
@@ -167,6 +168,7 @@ final class Dokumenti
             if (in_array($d->status, ['withdrawn', 'ignored'], true)) {
                 throw new DocumentLocked('Документот е повлечен или игнориран — не се книжи.');
             }
+            Krste::potvrdi($d);
             $k = Kontiranje::za($d);
             if ($k['lines'] === []) {
                 throw ValidationException::withMessages(['rows' => 'Документот нема износи за книжење.']);

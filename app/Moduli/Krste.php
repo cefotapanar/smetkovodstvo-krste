@@ -14,6 +14,7 @@ use App\Models\Item;
 use App\Models\Partner;
 use App\Models\PartnerAccount;
 use App\Models\User;
+use App\Support\KrstePogled;
 use App\Support\Money;
 use App\Support\Smetka;
 use Illuminate\Database\Eloquent\Builder;
@@ -222,6 +223,17 @@ final class Krste
         return "krste.proben.{$f->id}";
     }
 
+    /** Прочитан во мигот, за она што не се враќа: страна по последниот ид е празна, а `trial` го носи. */
+    public static function probenSega(Firm $f, ErpConnection $c, string $vid): bool
+    {
+        $da = self::zemi($c->url, $c->token, self::VIDOVI[$vid]['pat'], ['after' => PHP_INT_MAX])['trial'] ?? null;
+        if ($da !== null) {
+            Cache::forever(self::kluchProben($f), (bool) $da);
+        }
+
+        return self::proben($f);
+    }
+
     /** Пробен период: прекинувачот е ЕДЕН и е во Крсте (Подесувања → Сметководство); тука само се памети. */
     public static function proben(Firm $f): bool
     {
@@ -285,6 +297,9 @@ final class Krste
                 continue;       // увезен од датотека
             }
             $c = ErpConnection::where('firm_id', $firma)->first();
+            // ⚠ Пред прашањето и веќе запишано: Крсте состојбата ја чита од нас. Кој таму менува по овој миг, гледа
+            // „прокнижена“; кој почнал порано, ја држи бравата додека `book` не го види новиот отисок.
+            self::seKnizi($zapisi->pluck('id')->all(), true);
             foreach ($zapisi->chunk(self::PO_DOKUMENTI) as $x) {
                 try {
                     $o = $c ? self::prati($c, $vid, 'book', $x) : [];
@@ -296,6 +311,7 @@ final class Krste
                 foreach ($x as $e) {
                     if (empty($o[$e->external_id]['ok'])) {
                         $ne[$e->local_id] = new DocumentLocked('Не е прокнижен: '.(($o[$e->external_id]['message'] ?? null) ?: $zosto));
+                        self::seKnizi([$e->id], false);
                     }
                 }
             }
@@ -303,6 +319,61 @@ final class Krste
 
         return $ne;
     }
+
+    /** @param list<int> $zapisi  ид на `erp_records`; часот е на базата — со него го споредува и погледот (`KrstePogled`) */
+    private static function seKnizi(array $zapisi, bool $da): void
+    {
+        if (self::imaPogled()) {
+            ErpRecord::whereIn('id', $zapisi)->toBase()->update(['booking_at' => $da ? DB::raw('CURRENT_TIMESTAMP') : null]);
+        }
+    }
+
+    /** @param array<int> $ids  наши документи, или изводи со `$vid` */
+    private static function poNashi(array $ids, ?string $vid): Builder
+    {
+        return ErpRecord::whereIn('kind', $vid ? [$vid] : self::vidovi(true))->whereIn('local_id', $ids);
+    }
+
+    /** Паднат налог: документот пак е само преземен. @param array<int> $ids */
+    public static function neSeKnizi(array $ids, ?string $vid = null): void
+    {
+        if ($ids && self::ima()) {
+            self::seKnizi(self::poNashi($ids, $vid)->pluck('id')->all(), false);
+        }
+    }
+
+    /**
+     * Во трансакцијата на налогот, под брава: согласноста од Крсте уште ли важи. Истечена (бавно книжење, друг го откажал
+     * во меѓувреме) → таму документот веќе смеел да се смени. Ознаката се трга во ИСТИОТ commit со „прокнижен“.
+     */
+    public static function potvrdi(Document|BankStatement $d): void
+    {
+        $izvod = $d instanceof BankStatement;
+        if (! self::ima() || ! self::imaPogled() || ($izvod ? ! self::lanec(Firm::findOrFail($d->firm_id), KrsteIzvodi::VID) : $d->source !== 'erp')) {
+            return;
+        }
+        $e = self::poNashi([$d->id], $izvod ? KrsteIzvodi::VID : $d->kind)->lockForUpdate()->selectRaw('id, CASE WHEN '.KrstePogled::vazi('booking_at').' THEN 1 ELSE 0 END AS vazi')->toBase()->get();
+        if ($e->contains(fn ($x) => ! $x->vazi)) {
+            throw new DocumentLocked('Не е прокнижен: потврдата од Крсте истече — пробај пак.');
+        }
+        self::seKnizi($e->pluck('id')->all(), false);
+    }
+
+    /** Сторниран налог е факт што го гледа Крсте; дали тоа го отклучува документот, одлучува тој. @param array<int> $ids */
+    public static function storniran(array $ids, ?string $vid = null): void
+    {
+        if (self::ima() && self::imaPogled()) {
+            self::poNashi($ids, $vid)->update(['reversed' => true]);
+        }
+    }
+
+    /** Меѓу објавата и „Мигрирај“ колоните ги нема, а книжењето мора да работи. */
+    public static function imaPogled(): bool
+    {
+        return self::$pogled = self::$pogled || Schema::hasColumn('erp_records', 'booking_at');
+    }
+
+    private static bool $pogled = false;
 
     /**
      * Непрокнижен документ не смее да остане заклучен во Крсте (сторно, паднат налог). Не фрла:
@@ -677,6 +748,9 @@ final class Krste
             throw new DocumentLocked($izvod ? 'Изводот не е означен со „Книжи“ во Крсте — нема што да се врати.' : 'Документот не е преземен од Крсте.');
         }
         $c = ErpConnection::ofFirm($f)->first() ?? throw ValidationException::withMessages(['krste' => 'Врската со Крсте не е поставена.']);
+        if (($d->status === 'posted' || $e->reversed) && ! self::probenSega($f, $c, $vid)) {
+            throw new DocumentLocked('Пробниот период е завршен — прокнижен документ не се враќа. Исправката оди со сторно или книжно одобрение.');
+        }
 
         DB::transaction(function () use ($d, $u, $e, $c, $izvod, $vid) {
             $d = $d->newQuery()->with('entry')->whereKey($d->id)->firstOrFail();
@@ -689,7 +763,7 @@ final class Krste
             }
             // Изводот се чита одново од оригиналот, а бројот му е единствен по сметка — затоа не останува „повлечен“.
             $izvod ? $d->delete() : $d->update(['status' => 'withdrawn']);
-            $e->update(['local_id' => null, 'imported_hash' => null, 'imported_data' => null, 'imported_at' => null, 'skipped_at' => null]);
+            $e->update(['local_id' => null, 'imported_hash' => null, 'imported_data' => null, 'imported_at' => null, 'skipped_at' => null] + (self::imaPogled() ? ['reversed' => false] : []));
             // Последно: ако Крсте не одговори или одбие, сè погоре се враќа.
             $r = self::prati($c, $vid, 'release', collect([$e]))[$e->external_id] ?? null;
             if (empty($r['ok'])) {
@@ -735,7 +809,9 @@ final class Krste
     {
         if (self::ima()) {
             ErpRecord::ofFirm($f)->where('kind', $vid)->where('local_id', $localId)
-                ->update(['local_id' => null, 'imported_hash' => null, 'imported_data' => null, 'imported_at' => null, 'skipped_at' => now()]);
+                ->update(['local_id' => null, 'imported_hash' => null, 'imported_data' => null, 'imported_at' => null, 'skipped_at' => now()]
+                    // Во живо избришан сторниран документ таму и понатаму е заклучен.
+                    + (self::imaPogled() && self::proben($f) ? ['reversed' => false] : []));
         }
     }
 

@@ -38,6 +38,10 @@ class KrsteTest extends TestCase
 
     private array $povici = [];
 
+    private ?\Closure $priBook = null;
+
+    private ?string $videno = null;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -71,6 +75,7 @@ class KrsteTest extends TestCase
         $this->povici[] = basename($pat);
         if (str_ends_with($pat, '/take') || str_ends_with($pat, '/book')) {
             $nova = str_ends_with($pat, '/book') ? 'booked' : 'taken';
+            $nova === 'booked' && $this->priBook && ($this->priBook)();
 
             return Http::response(['data' => array_map(function ($x) use ($nova) {
                 $ok = isset($this->dok[$x['id']]) && $this->dok[$x['id']]['hash'] === $x['hash'];
@@ -440,6 +445,69 @@ class KrsteTest extends TestCase
         $this->travel(11)->minutes();
         Krste::osvezi($f, true);
         $this->assertSame('taken', $this->dok[3]['state']);
+    }
+
+    /** Крсте состојбата ја чита од погледот: секој чекор, раскнижувањето и избришаната база се гледаат без повик. */
+    public function test_pogledot_ja_kazuva_sostojbata_vo_sekoj_mig(): void
+    {
+        [$f, $u] = $this->povrzana();
+        $this->f(1);
+        $this->f(2);
+        $red = fn (int $i = 1) => DB::table('krste_sostojbi')->where(['firm_tax_id' => $f->tax_id, 'kind' => 'sales_invoice', 'external_id' => $i])->first();
+        $d = fn (int $i = 1) => Document::where('external_id', (string) $i)->first();
+        $knizi = fn (int $i = 1) => $this->as($u, $f)->postJson("/api/v1/r/inbox/{$d($i)->id}/post");
+        $storno = fn () => $this->as($u, $f)->postJson("/api/v1/journal/{$d()->journal_entry_id}/storno")->assertCreated();
+
+        Krste::osvezi($f, true);
+        $this->assertNull($red(), 'понуден, а непреземен');
+        Krste::uvezi($f, 'sales_invoice', 'new', null, $u);
+        $this->assertSame(['taken', $this->dok[1]['hash'], null], [$red()->state, $red()->hash, $red()->entry_number]);
+        $this->assertSame(['ИФ-2027-0001', 1], [$red()->number, DB::table('krste_vrska')->where('firm_tax_id', $f->tax_id)->count()]);
+
+        // Веќе „прокнижена“ во мигот кога Крсте е прашан — и пак слободна ако одбие.
+        $koj = 1;
+        $this->priBook = function () use ($red, &$koj) {
+            $this->videno = $red($koj)->state;
+        };
+        $knizi()->assertOk();
+        $this->assertSame(['booking', 'booked', $d()->entry->label()], [$this->videno, $red()->state, $red()->entry_number]);
+        $this->dok[2]['hash'] = 'drug';
+        $koj = 2;
+        $knizi(2)->assertStatus(409);
+        $this->assertSame(['booking', 'taken'], [$this->videno, $red(2)->state]);
+        $this->priBook = null;
+
+        // Програма паднала среде книжење: ознаката истекува сама.
+        DB::table('erp_records')->where('external_id', 2)->update(['booking_at' => DB::raw('CURRENT_TIMESTAMP')]);
+        $this->assertSame('booking', $red(2)->state);
+        DB::table('erp_records')->where('external_id', 2)->update(['booking_at' => '2020-01-01 00:00:00']);
+        $this->assertSame('taken', $red(2)->state);
+
+        $storno();
+        $this->assertSame('reversed', $red()->state);
+        $this->as($u, $f)->postJson("/api/v1/r/inbox/{$d(2)->id}/return")->assertOk();
+        $this->assertNull($red(2), 'вратена во Крсте');
+
+        // По пробниот период сторното тука не ја отклучува таму, и не може да се врати.
+        $this->smeeVrati = false;
+        Krste::osvezi($f, true);
+        $knizi()->assertOk();
+        $storno();
+        $this->assertSame(['new', 'reversed'], [$d()->status, $red()->state]);
+        $this->as($u, $f)->postJson("/api/v1/r/inbox/{$d()->id}/return")->assertStatus(409);
+        $this->assertSame('reversed', $red()->state);
+
+        // Согласноста истекла пред налогот → не се книжи (таму веќе смеело да се смени).
+        $this->priBook = fn () => DB::table('erp_records')->where('external_id', 1)->update(['booking_at' => '2020-01-01 00:00:00']);
+        $knizi()->assertStatus(409);
+        $this->assertSame(['new', 'reversed'], [$d()->status, $red()->state]);
+
+        $this->smeeVrati = true;
+        Krste::osvezi($f, true);
+        app(\App\Actions\System\Pocetok::class)->run($f);
+        $this->assertSame([0, 1], [DB::table('krste_sostojbi')->count(), DB::table('krste_vrska')->count()], 'врската останува: „нема ред“ значи „за книжење“');
+        \App\Models\ErpConnection::query()->delete();
+        $this->assertSame(0, DB::table('krste_vrska')->count(), 'неповрзана фирма не се гледа');
     }
 
     public function test_storno_ja_otkluchuva_vo_probniot_period_a_vo_zivo_ne(): void

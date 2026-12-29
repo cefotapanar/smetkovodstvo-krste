@@ -2,6 +2,7 @@
 
 namespace App\Actions\System;
 
+use App\Support\KrstePogled;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -42,6 +43,10 @@ class DatabaseBackup
                         $e("INSERT INTO `$t` (`".implode('`,`', array_keys($r)).'`) VALUES ('.implode(',', array_map(fn ($v) => $v === null ? 'NULL' : $pdo->quote((string) $v), array_values($r))).");\n");
                     }
                     $e("\n");
+                }
+                // Погледот го чита Крсте; без него вратена база би била „нема врска“ (`SHOW CREATE TABLE` го прескокнува).
+                foreach (KrstePogled::sql() as $ime => $sql) {
+                    $e("DROP VIEW IF EXISTS $ime;\n$sql;\n\n");
                 }
                 $e("DELIMITER ;;\n");
                 foreach (DB::select('SHOW TRIGGERS') as $t) {

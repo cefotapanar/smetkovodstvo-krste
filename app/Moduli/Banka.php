@@ -417,6 +417,7 @@ final class Banka
                 }
             }
         } finally {
+            Krste::neSeKnizi($pagja, KrsteIzvodi::VID);
             Krste::otkluci($pagja, KrsteIzvodi::VID);
         }
 
@@ -431,6 +432,7 @@ final class Banka
             if ($s->status !== 'new') {
                 throw new DocumentLocked('Изводот е веќе прокнижен.');
             }
+            Krste::potvrdi($s);
             if (($r = self::razlika($s)) !== 0) {
                 throw ValidationException::withMessages(['closing' => 'Салдото не се совпаѓа: почетна + уплати − исплати се разликува од крајната за '.number_format($r / 100, 2, ',', '.').'.']);
             }

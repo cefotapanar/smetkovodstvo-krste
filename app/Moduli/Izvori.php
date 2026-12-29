@@ -41,6 +41,7 @@ final class Izvori
         $ids = in_array($original->source_type, ['document', 'statement'], true) ? DB::table($t[0])->where('journal_entry_id', $original->id)->pluck('id')->all() : [];
         DB::table($t[0])->where('journal_entry_id', $original->id)->update($set);
         if ($ids) {
+            Krste::storniran($ids, $original->source_type === 'statement' ? KrsteIzvodi::VID : null);
             // По commit: ЕРП-от што не одговара не смее да запре сторно.
             DB::afterCommit(fn () => Krste::otkluci($ids, $original->source_type === 'statement' ? KrsteIzvodi::VID : null));
         }

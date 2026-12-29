@@ -18,7 +18,10 @@ trait ImaPrebaruvanje
 
     protected static function bootImaPrebaruvanje(): void
     {
-        static::saving(fn ($m) => $m->search = $m->zaPrebaruvanje());
+        // ⚠ Без вратена вредност: `saving` запира на првиот слушател што враќа нешто, па другите не би се извршиле.
+        static::saving(function ($m): void {
+            $m->search = $m->zaPrebaruvanje();
+        });
     }
 
     public function scopeBaraj(Builder $q, ?string $baranje): Builder
