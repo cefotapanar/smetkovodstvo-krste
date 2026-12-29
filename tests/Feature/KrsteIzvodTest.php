@@ -156,6 +156,17 @@ class KrsteIzvodTest extends TestCase
         $this->assertSame([0, 1], [BankStatementFile::count(), ErpRecord::ofFirm($this->f)->voSostojba('skipped')->where('kind', 'bank_statement')->count()]);
     }
 
+    public function test_nepoznata_denarska_smetka_se_dodava_sama(): void
+    {
+        BankAccount::query()->delete();
+        $this->api('POST', 'krste/refresh')->assertOk();
+        $this->assertStringContainsString('ќе се додаде сама', $this->api('GET', 'krste/bank_statement')->json('data.0.note'));
+        $this->uvezi()->assertJsonPath('imported', 1)->assertJsonPath('errors', []);
+        $ba = BankAccount::with('account')->sole();
+        $this->assertSame(['210064531010119', 'MKD', '100', 'НЛБ Банка — денарска', $this->f->id], [$ba->number, $ba->currency, $ba->account->code, $ba->name, $ba->firm_id]);
+        $this->assertSame($ba->id, BankStatement::sole()->bank_account_id);
+    }
+
     public function test_nelogichna_provizija_od_kartichki_cheka_proverka(): void
     {
         $this->linii[1]['fee'] = 878;       // исплатата е врзана за погрешен ден

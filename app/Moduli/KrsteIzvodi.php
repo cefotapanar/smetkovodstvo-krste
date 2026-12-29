@@ -50,7 +50,7 @@ final class KrsteIzvodi
                     $z[] = 'оригиналот од банката го нема — прикачи го во Крсте';
                 }
                 if ($ba === null) {
-                    $z[] = 'сметката '.($d['account'] ?? '—').' ја нема во „Банкарски сметки“';
+                    $z[] = ($d['currency'] ?? '') === 'MKD' ? 'сметката '.$d['account'].' ќе се додаде сама' : 'сметката '.($d['account'] ?? '—').' ја нема во „Банкарски сметки“';
                 } elseif ($poBroj->has("{$ba->id}|".substr((string) $d['date'], 0, 4)."|{$d['number']}")) {
                     $z[] = 'веќе е внесен — се дополнува';
                 }
@@ -110,7 +110,8 @@ final class KrsteIzvodi
         $ne = fn (string $t) => ValidationException::withMessages(['file' => $t]);
         $i = collect((new Mt940Parser)->parse(Banka::tekst($bajti)))->first(fn ($x) => $x['izvod_broj'] === (string) $d['number'] && $x['account'] === ($d['account'] ?? null))
             ?? throw $ne("Во датотеката го нема изводот {$d['number']} на сметката {$d['account']}.");
-        $ba = BankAccount::where('firm_id', $f->id)->where('number', $i['account'])->first() ?? throw $ne("Сметката {$i['account']} ја нема во „Банкарски сметки“.");
+        $ba = BankAccount::where('firm_id', $f->id)->where('number', $i['account'])->first() ?? self::novaSmetka($f, $d, $i)
+            ?? throw $ne("Сметката {$i['account']} ја нема во „Банкарски сметки“. Внеси ја (Пари → Банкарски сметки), па пробај пак.");
         if ($i['currency'] && $i['currency'] !== $ba->currency) {
             throw $ne("Изводот е во {$i['currency']}, а сметката „{$ba->name}“ е внесена во {$ba->currency}.");
         }
@@ -133,6 +134,23 @@ final class KrsteIzvodi
         BankStatementFile::zachuvaj($s, $bajti, $d['file']['name'] ?? null);
 
         return $s->id;
+    }
+
+    /**
+     * Сметката е сопствена и позната во Крсте, па првиот извод ја додава сам. Само денарска:
+     * кај девизна контото и валутата ги избира човек.
+     */
+    private static function novaSmetka(Firm $f, array $d, array $i): ?BankAccount
+    {
+        if (($d['currency'] ?? '') !== 'MKD' || ($i['currency'] ?: 'MKD') !== 'MKD' || strlen((string) $i['account']) !== 15) {
+            return null;
+        }
+        $banka = ['200' => 'Стопанска банка', '210' => 'НЛБ Банка', '300' => 'Комерцијална банка'][substr($i['account'], 0, 3)] ?? null;
+        $ba = BankAccount::firstOrCreate(['firm_id' => $f->id, 'number' => $i['account']],
+            ['name' => ($banka ?? 'Сметка '.substr($i['account'], 0, 3)).' — денарска', 'bank' => $banka, 'currency' => 'MKD', 'account_id' => Konta::id($f, 'banka', 'smetka')]);
+        AuditLog::note('додадена од извод', 'bank-accounts', $ba->id, $ba->name.' '.$ba->number);
+
+        return $ba;
     }
 
     /** Само нераспределените ставки: што човекот веќе го средил, останува негово. */
