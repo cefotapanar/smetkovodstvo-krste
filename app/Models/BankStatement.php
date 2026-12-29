@@ -24,6 +24,11 @@ class BankStatement extends Model
         return $this->belongsTo(BankAccount::class, 'bank_account_id');
     }
 
+    public function original(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(BankStatementFile::class);
+    }
+
     public function rows(): HasMany
     {
         return $this->hasMany(BankStatementLine::class)->orderBy('line_no');

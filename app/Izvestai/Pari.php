@@ -48,13 +48,49 @@ final class Pari
 
     public static function izvod(Firm $f, array $p): Opis
     {
-        $s = BankStatement::where('firm_id', $f->id)->with(['bankAccount', 'rows.account', 'rows.partner'])->findOrFail($p['id']);
+        $s = BankStatement::where('firm_id', $f->id)->with(self::ZA_IZVOD)->findOrFail($p['id']);
 
-        return (new Opis("Извод {$s->number}/{$s->year}", "{$s->bankAccount->name} · {$s->bankAccount->number} · ".date('d.m.Y', strtotime($s->date))))
-            ->del([['konto', 'Конто'], ['partner', 'Клиент'], ['doc', 'Документ'], ['opis', 'Опис'], ['in', 'Уплата', 'money'], ['out', 'Исплата', 'money']], $s->rows->map(fn ($r) => ['konto' => $r->account?->code ?? '—', 'partner' => $r->partner?->name ?? $r->cp_name, 'doc' => $r->doc_number, 'opis' => $r->purpose,
-                'in' => $r->direction === 'in' ? (float) $r->amount : null, 'out' => $r->direction === 'out' ? (float) $r->amount : null])->all(),
-                ['opis' => 'Вкупно', 'in' => Money::out($s->rows->where('direction', 'in')->sum(fn ($r) => Money::cents($r->amount))), 'out' => Money::out($s->rows->where('direction', 'out')->sum(fn ($r) => Money::cents($r->amount)))], null,
-                ['Почетна состојба: '.number_format((float) $s->opening, 2, ',', '.'), 'Крајна состојба: '.number_format((float) $s->closing, 2, ',', '.')]);
+        return self::eden(new Opis("Извод {$s->number}/{$s->year}"), $s);
+    }
+
+    /** Повеќе изводи одеднаш (за архива), секој на своја страна. */
+    public static function izvodi(Firm $f, array $p): Opis
+    {
+        $site = BankStatement::where('firm_id', $f->id)->with(self::ZA_IZVOD)->when($p['ids'] ?? null, fn ($q, $i) => $q->whereIn('id', explode(',', $i)), fn ($q) => $q->whereBetween('date', [$p['from'], $p['to']]))
+            ->orderBy('bank_account_id')->orderBy('date')->orderBy('id')->get();
+        $o = new Opis('Банкарски изводи');
+        foreach ($site as $i => $s) {
+            self::eden($o, $s, "Извод {$s->number}/{$s->year}", $i > 0);
+        }
+
+        return $site->isEmpty() ? $o->zabeleska('Нема изводи.') : $o;
+    }
+
+    private const ZA_IZVOD = ['bankAccount', 'rows.account', 'rows.partner'];
+
+    /** Редовите како кај банката: уплата распределена на три фактури е пак еден ред, со сите конта. */
+    private static function eden(Opis $o, BankStatement $s, ?string $naslov = null, bool $nova = false): Opis
+    {
+        $n = fn ($v) => number_format((float) $v, 2, ',', '.');
+        $r = [];
+        $pred = null;
+        foreach ($s->rows as $x) {
+            $k = $x->reference ? "{$x->reference}|{$x->cp_account}|{$x->cp_name}" : null;
+            if ($k === null || $k !== $pred) {
+                $r[] = ['br' => count($r) + 1, 'strana' => trim(($x->cp_name ?? $x->partner?->name ?? '').($x->cp_account ? " · {$x->cp_account}" : ''), ' ·'), 'opis' => $x->purpose, 'code' => $x->code, '_k' => [], 'i' => 0, 'o' => 0];
+                $pred = $k;
+            }
+            $z = &$r[count($r) - 1];
+            $z['_k'][] = $x->account?->code ?? '—';
+            $x->netted || $z[$x->direction === 'in' ? 'i' : 'o'] += Money::cents($x->amount);
+            unset($z);
+        }
+        $red = array_map(fn ($z) => ['konto' => implode(', ', array_unique($z['_k'])), 'in' => $z['i'] ? Money::out($z['i']) : null, 'out' => $z['o'] ? Money::out($z['o']) : null] + $z, $r);
+
+        return $o->del([['br', 'Р.бр.', 'int'], ['strana', 'Уплаќач / примач'], ['opis', 'Цел на дознака'], ['code', 'Шифра'], ['konto', 'Конто'], ['in', 'Уплата', 'money'], ['out', 'Исплата', 'money']], $red,
+            ['opis' => 'Вкупно', 'in' => Money::out(array_sum(array_column($r, 'i'))), 'out' => Money::out(array_sum(array_column($r, 'o')))], $naslov,
+            ["{$s->bankAccount->name} · сметка {$s->bankAccount->number}".($s->bankAccount->currency === 'MKD' ? '' : " · {$s->bankAccount->currency}").' · датум '.date('d.m.Y', strtotime((string) $s->date)),
+                "Претходна состојба: {$n($s->opening)} · Нова состојба: {$n($s->closing)}"], $nova);
     }
 
     public static function banki(Firm $f, array $p): Opis

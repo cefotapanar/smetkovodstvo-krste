@@ -215,6 +215,16 @@ class PomosController extends ApiController
             ])->all();
     }
 
+    /** Оригиналната датотека од банката, непроменета. */
+    public function izvodOriginal(int $id): \Illuminate\Http\Response
+    {
+        $s = \App\Models\BankStatement::ofFirm()->findOrFail($id);
+        $o = \App\Models\BankStatementFile::ima() ? $s->original : null;
+        abort_if($o === null, 404, 'Оригиналот од банката го нема.');
+
+        return response($o->bajti(), 200, ['Content-Type' => 'application/octet-stream', 'Content-Disposition' => "attachment; filename=\"Izvod-{$s->year}-{$s->number}.txt\""]);
+    }
+
     /** Одговор на прашање; без `body` = „✔ Потврди“ (така како што работи сега). */
     public function odgovori(Request $r, ProjectItem $item): JsonResponse
     {

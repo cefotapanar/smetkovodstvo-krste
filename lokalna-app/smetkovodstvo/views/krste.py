@@ -34,6 +34,10 @@ KOLONI["purchase_invoice"] = [KOLONI["sales_invoice"][0], {"key": "own_number", 
                               {"key": "name", "text": "Добавувач", "width": 280}, *KOLONI["sales_invoice"][3:]]
 
 
+KOLONI["bank_statement"] = [{"key": "number", "text": "Број", "width": 60}, {"key": "date", "text": "Датум", "width": 90}, {"key": "bank_account", "text": "Сметка", "width": 180}, {"key": "count", "text": "Ставки", "width": 60, "anchor": "e"},
+                            *({"key": k, "text": t, "width": 120, "anchor": "e"} for k, t in (("opening", "Почетна"), ("in", "Прилив"), ("out", "Одлив"), ("closing", "Крајна"))), {"key": "note", "text": "Забелешка", "width": 400}]
+
+
 class Screen(Screen):  # noqa: F811
     naslov = "Преземи од Крсте"
 
@@ -44,15 +48,15 @@ class Screen(Screen):  # noqa: F811
         self._brza = True
         self._lokalni: dict = {}
         self._prasha = self._probano = False
-        self.pis = self.window.smee("partners.write") or self.window.smee("inbox.write")
+        self.pis = self.window.smee("partners.write") or self.window.smee("inbox.write") or self.window.smee("bank.write")
         self.smee_proverka = self.window.smee("partners.write")
         self._izbran_vid = self.window.kesh.pop("krste_vid", None) is not None
         gore = ttk.Frame(self)
         gore.pack(fill="x", pady=(0, 8))
-        self.karti = ttk.Frame(gore)
-        self.karti.pack(side="left")
         desno = ttk.Frame(gore)
         desno.pack(side="right", anchor="n")
+        self.karti = ttk.Frame(gore)        # по „Провери сега“: на тесен екран се стегаат картичките, не копчето
+        self.karti.pack(side="left", fill="x", expand=True)
         self.proveri_k = ttk.Button(desno, text="Провери сега", command=self.proveri)
         if self.smee_proverka:
             self.proveri_k.pack(anchor="e")
@@ -122,7 +126,7 @@ class Screen(Screen):  # noqa: F811
             self.tabela.destroy()
         self.tabela = widgets.DataTable(self.t_ramka, columns=KOLONI[self.vid], height=20, selectmode="extended", on_select=lambda _i: self._kopcinja())
         self.tabela.pack(fill="both", expand=True)
-        self.pomos.configure(text="Во Крсте се заклучува дури кога тука ќе се прокнижи." if self._k().get("doc") else "Ctrl или Shift + клик за повеќе редови.")
+        self.pomos.configure(text="Износите се од оригиналот на банката, од Крсте е само чија е ставката." if self.vid == "bank_statement" else "Во Крсте се заклучува дури кога тука ќе се прокнижи." if self._k().get("doc") else "Ctrl или Shift + клик за повеќе редови.")
 
     def _k(self) -> dict:
         return next((k for k in self.s.get("kinds") or [] if k["key"] == self.vid), {})
@@ -218,6 +222,8 @@ class Screen(Screen):  # noqa: F811
                 d.update(name=p.get("name") or "", tax_id=p.get("tax_id") or "", total=iznos(d.get("total")),
                          **{k: iznos(sum(float(x.get(k) or 0) for x in r_)) for k in ("base", "vat")})
                 d["note"] = z["note"] + (" · тргнат во Крсте" if z["gone"] else "")
+            elif self.vid == "bank_statement":
+                d.update({k: iznos(d[k]) for k in ("opening", "in", "out", "closing")})
             elif self.vid == "customer":
                 d["vid"] = "Физичко" if z["data"].get("is_person") else "Правно"
             else:
@@ -237,21 +243,22 @@ class Screen(Screen):  # noqa: F811
         C, Fo = theme.C, theme.FONTS
         for w in self.karti.winfo_children():
             w.destroy()
-        for k in krste.vidovi(self.window, self.s):
+        for n, k in enumerate(krste.vidovi(self.window, self.s)):
+            self.karti.columnconfigure(n, weight=1, uniform="k", minsize=0)
             izbran = k["key"] == self.vid
             f = tk.Frame(self.karti, bg=C["surface"], highlightthickness=2, highlightbackground=C["accent"] if izbran else C["border"], cursor="hand2")
-            f.pack(side="left", padx=(0, 10))
+            f.grid(row=0, column=n, sticky="nsew", padx=(0, 8))
             opis = (f"{k['new']} нови" if k["new"] else "нема нови") + (f"  ·  {k['changed']} сменети" if k["changed"] else "")
             znak = tk.Label(f, bg=C["surface"])
-            znak.slika = ikoni.slika(f, nav.po_kluch(k["screen"]).ikona, 34)
+            znak.slika = ikoni.slika(f, nav.po_kluch(k["screen"]).ikona, 28)
             if znak.slika:
                 znak.configure(image=znak.slika)
-                znak.pack(side="left", padx=(14, 0))
+                znak.pack(side="left", padx=(10, 0))
                 znak.bind("<Button-1>", lambda _e, v=k["key"]: self.izberi_vid(v))
             for t, boja, font, pady in ((k["label"], C["fg"], Fo["podnaslov"], (9, 0)),
                                         (opis, C["accent"] if k["new"] or k["changed"] else C["muted"], Fo["bold"], (2, 9))):
-                l = tk.Label(f, text=t, bg=C["surface"], fg=boja, font=font, anchor="w", width=22)
-                l.pack(fill="x", padx=14, pady=pady)
+                l = tk.Label(f, text=t, bg=C["surface"], fg=boja, font=font, anchor="w", width=1)      # ширината ја дава колоната
+                l.pack(fill="x", padx=(8, 4), pady=pady)
                 l.bind("<Button-1>", lambda _e, v=k["key"]: self.izberi_vid(v))
             f.bind("<Button-1>", lambda _e, v=k["key"]: self.izberi_vid(v))
         i = max(0, self.sost.current())
@@ -300,7 +307,17 @@ class Screen(Screen):  # noqa: F811
             if r["errors"]:
                 widgets.info(self.window, r["message"] + "\n\n" + "\n".join(f"• {x['label']}: {x['message']}" for x in r["errors"][:15]), "Преземање")
 
-        self.fetch(work=lambda: self.api.post(f"krste/{vid}/import", telo, timeout=300), done=gotovo, fail=self._ne_uspea)
+        def rabota():
+            # Изводите одат по дел (за секој се влече и датотеката) — серверот кажува колку остануваат.
+            n, greshki = 0, {}
+            while True:
+                r = self.api.post(f"krste/{vid}/import", telo, timeout=300)
+                n += r["imported"]
+                greshki.update({x["id"]: x for x in r["errors"]})
+                if not r.get("remaining") or not r["imported"]:
+                    return {"imported": n, "errors": list(greshki.values()), "message": f"Преземени: {n}" + (f", со грешка: {len(greshki)}" if greshki else "") + "."}
+
+        self.fetch(work=rabota, done=gotovo, fail=self._ne_uspea)
 
     def preskokni(self) -> None:
         ids, vid, da = [int(i) for i in self.tabela.selected_ids()], self.vid, self.sostojba() != "skipped"

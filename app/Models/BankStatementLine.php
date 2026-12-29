@@ -13,6 +13,8 @@ class BankStatementLine extends Model
     // Полињата минуваат низ правилата на ресурсот (`App\Resursi`), не од барањето директно.
     protected $guarded = [];
 
+    protected $casts = ['netted' => 'boolean'];
+
     public function statement(): BelongsTo
     {
         return $this->belongsTo(BankStatement::class, 'bank_statement_id');

@@ -104,6 +104,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
                     Route::get('status', 'sostojba')->name('status');
                 });
             });
+            Route::get('bank-statements/{id}/original', [PomosController::class, 'izvodOriginal'])->whereNumber('id')->middleware('permission:bank')->name('bank-statements.original');
             Route::controller(PrilogController::class)->prefix('attachments')->name('attachments.')->group(function () {
                 Route::get('/', 'index')->name('index');
                 Route::post('/', 'store')->name('store');
@@ -145,7 +146,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
                 });
                 // Шифрарниците се со дозволата за клиенти, документите со онаа за Сандаче.
                 foreach (array_keys(Krste::VIDOVI) as $vid) {
-                    Route::middleware('permission:'.(in_array($vid, Krste::vidovi(true), true) ? 'inbox' : 'partners'))->prefix($vid)->name("{$vid}.")->group(function () use ($vid) {
+                    Route::middleware('permission:'.Krste::dozvola($vid))->prefix($vid)->name("{$vid}.")->group(function () use ($vid) {
                         Route::get('/', 'records')->name('records')->defaults('kind', $vid);
                         Route::post('import', 'import')->name('import')->defaults('kind', $vid);
                         Route::post('skip', 'skip')->name('skip')->defaults('kind', $vid);

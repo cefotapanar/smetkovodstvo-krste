@@ -7,18 +7,19 @@
 
 from __future__ import annotations
 
+import base64
 from pathlib import Path
-from tkinter import filedialog
+from tkinter import filedialog, ttk
 
 from ..format import datum
-from ..ui import widgets
+from ..ui import dokument, widgets
 from ..ui.stavki import Kolona, Stavki, za_server
 from .forma import RecordDialog
 from .nalozi import EkranOd, Forma, mesta
 from .osnova import OtvoreniStavki, Spisok, cisto, danes, den, fmt_kurs, id_, iznos, konto_t
 
 F = widgets.Field
-RED = ["direction", "amount", "account_id", "partner_id", "cost_center_id", "match_line_id", "doc_number", "purpose", "code", "cp_name", "cp_account", "reference"]
+RED = ["direction", "amount", "account_id", "partner_id", "cost_center_id", "match_line_id", "doc_number", "purpose", "code", "cp_name", "cp_account", "reference", "netted"]
 
 
 class Screen(Spisok):
@@ -56,14 +57,15 @@ class Screen(Spisok):
                 {"key": "opis", "text": "Опис", "width": 260}, {"key": "code", "text": "Шифра", "width": 60}, {"key": "konto", "text": "Конто", "width": 230}, {"key": "partner", "text": "Клиент", "width": 180}, {"key": "doc", "text": "Документ", "width": 110}]
 
     def sodrzina(self, d):
-        return {"naslov": f"{self.ime_zapis(d)} · {d['bank_account']}", "opis": " · ".join(x for x in (f"налог {d['entry']['label']}" if d.get("entry") else "", f"износите се во {d['currency']}, курс {fmt_kurs(d['rate'])} — {d['rate_note']}" if d.get("rate_note") else "") if x), "status": d["status_label"],
+        return {"naslov": f"{self.ime_zapis(d)} · {d['bank_account']}", "opis": " · ".join(x for x in (f"налог {d['entry']['label']}" if d.get("entry") else "", f"износите се во {d['currency']}, курс {fmt_kurs(d['rate'])} — {d['rate_note']}" if d.get("rate_note") else "",
+                                                                                    "✓ оригинал од банката" if d.get("original") else "") if x), "status": d["status_label"],
                 "redovi": [{"iznos": iznos(r["amount"]) if r["direction"] == "in" else "", "out": iznos(r["amount"]) if r["direction"] == "out" else "", "strana": r.get("cp_name") or "", "opis": r.get("purpose") or "",
                             "code": r.get("code") or "", "konto": konto_t(r.get("account")) or "⚠ нераспределена", "partner": (r.get("partner") or {}).get("name", ""), "doc": r.get("doc_number") or "",
                             "_tags": () if r.get("account_id") else ("bad_row",)} for r in d["rows"]],
                 "zbir": [("Почетна", den(d["opening"])), ("Прилив", den(d["in"])), ("Одлив", den(d["out"])), ("КРАЈНА", den(d["closing"]))]}
 
     def kopcinja_vnes(self):
-        return [("⬇ Увези MT940…", self.uvezi, "Една или повеќе датотеки од е-банкарство. Веќе увезен извод се прескокнува.")]
+        return [("⬇ Увези…", self.uvezi, "Една или повеќе датотеки MT940 од е-банкарство. Веќе увезен извод се прескокнува.")]
 
     def uvezi(self) -> None:
         pati = filedialog.askopenfilenames(parent=widgets.najgoren(self.window), title="Изводи MT940", filetypes=[("Изводи", "*.txt *.sta *.940 *.mt940 *.mt *.swi"), ("Сите", "*.*")])
@@ -73,16 +75,36 @@ class Screen(Spisok):
         def rabota():
             c = s = 0
             for p in pati:
-                b = Path(p).read_bytes()
-                try:
-                    t = b.decode("utf-8-sig")
-                except UnicodeDecodeError:
-                    t = b.decode("cp1251", "replace")
-                r = self.api.post("r/bank-statements/-/import", {"raw": t}, timeout=120)
+                # Бајтите одат непроменети — серверот го чува оригиналот од банката.
+                r = self.api.post("r/bank-statements/-/import", {"content": base64.b64encode(Path(p).read_bytes()).decode(), "name": Path(p).name}, timeout=120)
                 c, s = c + len(r["created"]), s + len(r["skipped"])
             return {"message": f"Увезени изводи: {c}" + (f", прескокнати (веќе ги има): {s}" if s else "") + "."}
         self.status("Увезувам…")
         self.fetch(work=rabota, done=self._po_zapis, fail=lambda e: (self.load(), self.greska(e)))
+
+    def zbirno_knizenje(self) -> bool:
+        return True
+
+    def posebni(self) -> list:
+        return [("⬇ Оригинал", self.original, "Датотеката од банката (MT940), непроменета.")]
+
+    def dopolnitelno(self, gore) -> None:
+        super().dopolnitelno(gore)
+        # Кај филтрите: се однесува на списокот, не на избраниот — а долу на 1366 нема место за уште едно.
+        k = ttk.Button(gore, text="🖨 Печати сите", command=self.pecati_site)
+        k.pack(side="left", padx=(10, 0))
+        widgets.opis(k, "Сите изводи од списокот, секој на своја страна.")
+
+    def pecati_site(self) -> None:
+        if not self._site:
+            self.status("Нема изводи во списокот.")
+            return
+        dokument.pecati(self, "izvestai/izvodi", {"ids": ",".join(self._site), "format": "html"}, naslov=f"Изводи ({len(self._site)})")
+
+    def original(self) -> None:
+        rid = self.izbran()
+        if rid is not None:
+            dokument.zachuvaj(self, f"bank-statements/{rid}/original")
 
     # ── форма ───────────────────────────────────────────────────────────────
 
@@ -105,7 +127,7 @@ class Screen(Spisok):
         s = panel.widgets["rows"]
         s._panel = panel
         r = s.get()
-        pr, od = (round(sum(float(x["amount"] or 0) for x in r if x["direction"] == n), 2) for n in ("in", "out"))
+        pr, od = (round(sum(float(x["amount"] or 0) for x in r if x["direction"] == n and x.get("netted") not in (True, "1", "True")), 2) for n in ("in", "out"))
         raz = round(float(v["opening"] or 0) + pr - od - float(v["closing"] or 0), 2)
         ns = sum(1 for x in r if not x.get("account_id"))
         s._zbir.configure(text=f"Прилив {den(pr)}   ·   Одлив {den(od)}   ·   " + ("✓ се совпаѓа" if raz == 0 else f"разлика {den(raz)}") + (f"   ·   нераспределени {ns}" if ns else ""),

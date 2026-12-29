@@ -17,12 +17,13 @@ PROVERKA_MS = 120_000
 ZBOROVI = {"customer": ("нов клиент", "нови клиенти", "сменет клиент", "сменети клиенти"),
            "item": ("нов артикл", "нови артикли", "сменет артикл", "сменети артикли"),
            "sales_invoice": ("нова излезна фактура", "нови излезни фактури", "сменета излезна фактура", "сменети излезни фактури"),
-           "purchase_invoice": ("нова влезна фактура", "нови влезни фактури", "сменета влезна фактура", "сменети влезни фактури")}
+           "purchase_invoice": ("нова влезна фактура", "нови влезни фактури", "сменета влезна фактура", "сменети влезни фактури"),
+           "bank_statement": ("нов извод", "нови изводи", "извод за дополнување", "изводи за дополнување")}
 
 
 def vidovi(window, s: dict) -> list[dict]:
-    """Видовите што смее да ги види корисникот: документите се со дозволата за Сандаче."""
-    return [k for k in s.get("kinds") or [] if k["key"] in ZBOROVI and window.smee("inbox" if k["doc"] else "partners")]
+    """Видовите што смее да ги види корисникот (дозволата по вид ја кажува серверот)."""
+    return [k for k in s.get("kinds") or [] if k["key"] in ZBOROVI and window.smee(k["permission"])]
 
 
 def za_prezemanje(window, s: dict | None) -> int:
@@ -30,7 +31,7 @@ def za_prezemanje(window, s: dict | None) -> int:
 
 
 def smee_uvoz(window, k: dict) -> bool:
-    return window.smee("inbox.write" if k["doc"] else "partners.write")
+    return window.smee(k["permission"] + ".write")
 
 
 def broj(vid: str, n: int, smeneti: bool = False) -> str:

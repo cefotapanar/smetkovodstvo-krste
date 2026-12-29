@@ -2,11 +2,15 @@
 
 namespace App\Resursi;
 
+use App\Exceptions\DocumentLocked;
 use App\Models\BankAccount;
 use App\Models\BankStatement;
+use App\Models\BankStatementFile;
 use App\Models\User;
 use App\Moduli\Banka;
 use App\Moduli\Knizi;
+use App\Moduli\Krste;
+use App\Moduli\KrsteIzvodi;
 use App\Moduli\Kursevi;
 use App\Support\Money;
 use App\Support\Transliterator;
@@ -14,6 +18,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class Izvod extends Resurs
 {
@@ -23,7 +28,7 @@ class Izvod extends Resurs
 
     public array $actions = ['preview', 'post'];
 
-    public array $collectionActions = ['import'];
+    public array $collectionActions = ['import', 'post'];
 
     public function query(Request $r): Builder
     {
@@ -59,6 +64,7 @@ class Izvod extends Resurs
             'rows.*.doc_number' => ['nullable', 'string', 'max:50'], 'rows.*.purpose' => ['nullable', 'string', 'max:500'],
             'rows.*.code' => ['nullable', 'string', 'max:10'], 'rows.*.cp_name' => ['nullable', 'string', 'max:255'],
             'rows.*.cp_account' => ['nullable', 'string', 'max:34'], 'rows.*.reference' => ['nullable', 'string', 'max:60'],
+            'rows.*.netted' => ['nullable', 'boolean'],
         ];
     }
 
@@ -73,10 +79,17 @@ class Izvod extends Resurs
         return Banka::save($this->firm(), $u, $data, $m);
     }
 
+    public function delete(Model $m): void
+    {
+        Krste::izbrishan($this->firm(), KrsteIzvodi::VID, $m->id);
+        $m->delete();
+    }
+
     public function row(Model $m): array
     {
-        $in = $m->rows->where('direction', 'in')->sum(fn ($x) => Money::cents($x->amount));
-        $out = $m->rows->where('direction', 'out')->sum(fn ($x) => Money::cents($x->amount));
+        $banka = $m->rows->where('netted', false);
+        $in = $banka->where('direction', 'in')->sum(fn ($x) => Money::cents($x->amount));
+        $out = $banka->where('direction', 'out')->sum(fn ($x) => Money::cents($x->amount));
 
         return ['id' => $m->id, 'bank_account_id' => $m->bank_account_id, 'bank_account' => $m->bankAccount->name, 'currency' => $m->bankAccount->currency,
             'number' => $m->number, 'date' => self::d($m->date), 'opening' => (float) $m->opening, 'closing' => (float) $m->closing, 'rate' => (float) $m->rate,
@@ -89,11 +102,12 @@ class Izvod extends Resurs
     {
         $m->load(['rows.account', 'rows.partner', 'rows.costCenter']);
 
-        return $this->row($m) + ['rate_note' => $m->bankAccount->currency === 'MKD' ? null : Kursevi::opis($m->bankAccount->currency, (float) $m->rate, substr((string) $m->date, 0, 10)), 'rows' => $m->rows->map(fn ($x) => [
+        return $this->row($m) + ['rate_note' => $m->bankAccount->currency === 'MKD' ? null : Kursevi::opis($m->bankAccount->currency, (float) $m->rate, substr((string) $m->date, 0, 10)),
+            'original' => BankStatementFile::ima() ? ($m->original ? ['name' => $m->original->name] : null) : null, 'rows' => $m->rows->map(fn ($x) => [
             'direction' => $x->direction, 'amount' => (float) $x->amount, 'account_id' => $x->account_id, 'account' => self::konto($x->account),
             'partner_id' => $x->partner_id, 'partner' => self::partner($x->partner), 'cost_center_id' => $x->cost_center_id, 'cost_center' => $x->costCenter?->name,
             'doc_number' => $x->doc_number, 'match_line_id' => $x->match_line_id, 'purpose' => $x->purpose, 'code' => $x->code,
-            'cp_name' => $x->cp_name, 'cp_account' => $x->cp_account, 'reference' => $x->reference,
+            'cp_name' => $x->cp_name, 'cp_account' => $x->cp_account, 'reference' => $x->reference, 'netted' => $x->netted,
         ])->all()];
     }
 
@@ -114,10 +128,33 @@ class Izvod extends Resurs
         return $s->fresh();
     }
 
+    /** Повеќе изводи по датум; што не може, се кажува и останатите продолжуваат. */
+    public function allPost(Request $r): array
+    {
+        $ids = $r->validate(['ids' => ['required', 'array', 'max:500'], 'ids.*' => ['integer']])['ids'];
+        $ok = 0;
+        $greshki = [];
+        foreach (BankStatement::ofFirm()->where('status', 'new')->whereIn('id', $ids)->orderBy('date')->orderBy('id')->get() as $s) {
+            try {
+                Banka::post($s, $r->user());
+                $ok++;
+            } catch (ValidationException|DocumentLocked $e) {
+                $greshki[] = ['id' => $s->id, 'label' => $this->name($s), 'message' => $e instanceof ValidationException ? $e->validator->errors()->first() : $e->getMessage()];
+            }
+        }
+
+        return ['message' => "Прокнижени: {$ok}".($greshki ? ', непрокнижени: '.count($greshki) : '').'.', 'posted' => $ok, 'errors' => $greshki];
+    }
+
     public function allImport(Request $r): array
     {
-        $raw = $r->validate(['raw' => ['required', 'string', 'max:3000000']], [], ['raw' => 'датотека'])['raw'];
-        $o = Banka::uvezi($this->firm(), $r->user(), $raw);
+        // `content` = оригиналните бајти (base64) — така се чуваат. `raw` е текстот од програмите пред 1.8.0.
+        $d = $r->validate(['raw' => ['required_without:content', 'nullable', 'string', 'max:3000000'], 'content' => ['nullable', 'string', 'max:4000000'], 'name' => ['nullable', 'string', 'max:255']], [], ['raw' => 'датотека']);
+        $bajti = isset($d['content']) ? base64_decode($d['content'], true) : $d['raw'];
+        if ($bajti === false) {
+            throw ValidationException::withMessages(['content' => 'Датотеката не стигна цела.']);
+        }
+        $o = Banka::uvezi($this->firm(), $r->user(), $bajti, $d['name'] ?? null);
 
         return $o + ['message' => 'Увезени изводи: '.count($o['created']).($o['skipped'] ? ', прескокнати: '.count($o['skipped']) : '').'.'];
     }

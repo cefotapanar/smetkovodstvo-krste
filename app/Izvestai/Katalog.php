@@ -34,6 +34,7 @@ final class Katalog
         'blagajna'       => ['Банка и благајна', 'Благајнички дневник', 'cash', ['cash_desk_id', 'from', 'to'], [Pari::class, 'blagajna']],
         'uplatnica'      => ['', 'Уплатница / исплатница', 'cash', ['id'], [Pari::class, 'uplatnica']],
         'izvod'          => ['', 'Извод', 'bank', ['id'], [Pari::class, 'izvod']],
+        'izvodi'         => ['Банка и благајна', 'Банкарски изводи', 'bank', ['from', 'to', 'ids?'], [Pari::class, 'izvodi']],
         'banka-promet'   => ['Банка и благајна', 'Промет и салдо по банкарски сметки', 'bank', ['from', 'to'], [Pari::class, 'banki']],
         'nalozi'         => ['Банка и благајна', 'Налози за плаќање', 'payment_orders', ['from', 'to', 'ids?'], [Pari::class, 'nalozi']],
         'kursna'         => ['Банка и благајна', 'Курсна листа', 'bank', ['date'], [Pari::class, 'kursna']],

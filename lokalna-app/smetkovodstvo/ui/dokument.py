@@ -51,12 +51,17 @@ def pdf(ekran, pateka: str, params: dict | None = None) -> None:
     _symni(ekran, pateka, params, "PDF", "dokument.pdf")
 
 
+def zachuvaj(ekran, pateka: str) -> None:
+    """Датотека од серверот во Downloads, без отворање."""
+    _symni(ekran, pateka, None, "Оригиналот", "izvod.txt", otvori=False)
+
+
 def excel(ekran, pateka: str, params: dict | None = None) -> None:
     """Excel од серверот (истиот опис како веб „⬇ Excel“) — во Downloads, па се отвора."""
     _symni(ekran, pateka, params, "Excel", "izvoz.xlsx")
 
 
-def _symni(ekran, pateka: str, params: dict | None, vid: str, ime_default: str) -> None:
+def _symni(ekran, pateka: str, params: dict | None, vid: str, ime_default: str, otvori: bool = True) -> None:
     ekran.status(f"Го подготвувам {vid}…")
 
     def gotovo(par):
@@ -66,6 +71,8 @@ def _symni(ekran, pateka: str, params: dict | None, vid: str, ime_default: str) 
         pat.write_bytes(bajti)
         log.info("%s зачуван: %s", vid, pat)
         ekran.status(f"{vid} зачуван во Downloads: {pat.name}")
+        if not otvori:
+            return
         try:
             os.startfile(pat)  # noqa: S606
         except OSError:

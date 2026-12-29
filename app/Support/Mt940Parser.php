@@ -23,6 +23,7 @@ class Mt940Parser
         foreach ($messages as $msg) {
             $st = $this->parseMessage($msg);
             if ($st) {
+                $st['raw'] = $msg;
                 $statements[] = $st;
             }
         }

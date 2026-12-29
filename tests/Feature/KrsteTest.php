@@ -52,6 +52,9 @@ class KrsteTest extends TestCase
             if (str_ends_with($pat, '/smetkovodstvo')) {
                 return Http::response(['firm' => ['name' => 'Фирма', 'tax_id' => $this->edb], 'version' => '1']);
             }
+            if (str_ends_with($pat, '/bank-statements')) {
+                return Http::response(['message' => 'нема'], 404);
+            }
             if (str_contains($pat, '/documents/')) {
                 return $this->imaDokumenti && str_contains($pat, '/sales_invoice') ? $this->erpDokumenti($pat, $r) : Http::response(['message' => 'нема'], 404);
             }

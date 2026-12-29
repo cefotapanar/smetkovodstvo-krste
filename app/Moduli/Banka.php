@@ -7,6 +7,7 @@ use App\Exceptions\DocumentLocked;
 use App\Models\BankAccount;
 use App\Models\BankRule;
 use App\Models\BankStatement;
+use App\Models\BankStatementFile;
 use App\Models\Firm;
 use App\Models\JournalEntry;
 use App\Models\OpenItemMatch;
@@ -24,6 +25,9 @@ final class Banka
 {
     /** Трезор (ДДВ, данок, придонеси) — една сметка за СИТЕ давачки, никогаш не се учи за клиент. */
     private const TREZOR = '100000000063095';
+
+    /** Полињата на една ставка што се запишуваат. */
+    public const RED = ['direction', 'amount', 'account_id', 'partner_id', 'cost_center_id', 'doc_number', 'match_line_id', 'purpose', 'code', 'cp_name', 'cp_account', 'reference', 'netted'];
 
     public static function save(Firm $firm, User $user, array $data, ?BankStatement $s = null): BankStatement
     {
@@ -55,10 +59,13 @@ final class Banka
                 $rows = $data['rows'] ?? [];
                 ksort($rows);
                 $no = 0;
+                $zadrzano = array_sum(array_map(fn ($r) => empty($r['netted']) ? 0 : ($r['direction'] === 'in' ? 1 : -1) * Money::cents($r['amount']), $rows));
+                if ($zadrzano !== 0) {
+                    throw ValidationException::withMessages(['rows' => 'Задржаната провизија има две ставки (прилив и одлив) — мора да се со ист износ.']);
+                }
                 foreach ($rows as $r) {
                     $r['amount'] = Money::db(Money::cents($r['amount']));
-                    $s->rows()->create(['line_no' => ++$no] + array_intersect_key($r, array_flip(['direction', 'amount', 'account_id', 'partner_id',
-                        'cost_center_id', 'doc_number', 'match_line_id', 'purpose', 'code', 'cp_name', 'cp_account', 'reference'])));
+                    $s->rows()->create(['line_no' => ++$no] + array_intersect_key($r, array_flip(self::RED)));
                     self::nauci($firm, $r['partner_id'] ?? null, $r['cp_account'] ?? null);
                 }
                 $s->unsetRelation('rows');
@@ -76,43 +83,62 @@ final class Banka
         }
     }
 
-    /** @return array{created: list<int>, skipped: list<string>} */
-    public static function uvezi(Firm $firm, User $user, string $raw): array
+    /** Бајти од банката → текст: UTF-8, а знае да дојде и Windows-1251. */
+    public static function tekst(string $bajti): string
     {
-        $izvodi = (new Mt940Parser)->parse($raw);
+        $bajti = str_starts_with($bajti, "\xEF\xBB\xBF") ? substr($bajti, 3) : $bajti;
+
+        return mb_check_encoding($bajti, 'UTF-8') ? $bajti : (string) iconv('CP1251', 'UTF-8//IGNORE', $bajti);
+    }
+
+    /** Ставка од парсерот → ставка на изводот. */
+    public static function red(array $e): array
+    {
+        return ['direction' => $e['dc'] === 'C' ? 'in' : 'out', 'amount' => Money::db(Money::cents($e['amount'])), 'purpose' => $e['purpose'],
+            'code' => $e['code'], 'cp_name' => $e['cp_name'], 'cp_account' => $e['cp_account'], 'reference' => $e['bank_ref']];
+    }
+
+    /** @return array{created: list<int>, skipped: list<string>} */
+    public static function uvezi(Firm $firm, User $user, string $raw, ?string $ime = null): array
+    {
+        $izvodi = (new Mt940Parser)->parse(self::tekst($raw));
         if ($izvodi === []) {
             throw ValidationException::withMessages(['raw' => 'Во датотеката нема ниту еден извод (MT940).']);
         }
         $novi = $preskok = [];
         foreach ($izvodi as $i) {
             $ba = BankAccount::where('firm_id', $firm->id)->where('number', $i['account'])->first();
-            $ime = "Извод {$i['izvod_broj']} од {$i['date']}";
+            $koj = "Извод {$i['izvod_broj']} од {$i['date']}";
+            $original = count($izvodi) === 1 ? $raw : $i['raw'];
             if (! $ba) {
-                $preskok[] = "$ime: сметката {$i['account']} ја нема во „Банкарски сметки“.";
+                $preskok[] = "$koj: сметката {$i['account']} ја нема во „Банкарски сметки“.";
 
                 continue;
             }
             if ($i['currency'] && $i['currency'] !== $ba->currency) {
-                $preskok[] = "$ime: изводот е во {$i['currency']}, а сметката „{$ba->name}“ е внесена во {$ba->currency}.";
+                $preskok[] = "$koj: изводот е во {$i['currency']}, а сметката „{$ba->name}“ е внесена во {$ba->currency}.";
 
                 continue;
             }
             $god = (int) substr((string) $i['date'], 0, 4);
-            if (BankStatement::where('bank_account_id', $ba->id)->where('year', $god)->where('number', $i['izvod_broj'])->exists()) {
-                $preskok[] = "$ime: веќе е внесен.";
+            if ($ima = BankStatement::where('bank_account_id', $ba->id)->where('year', $god)->where('number', $i['izvod_broj'])->first()) {
+                // Внесен пред да се чуваат оригиналите (или рачно) — датотеката се додава кон него.
+                Money::cents($ima->closing) === Money::cents($i['closing'] ?? 0) && BankStatementFile::zachuvaj($ima, $original, $ime);
+                $preskok[] = "$koj: веќе е внесен.";
 
                 continue;
             }
             $rows = array_map(function ($e) use ($firm, $ba, $i) {
-                $r = ['direction' => $e['dc'] === 'C' ? 'in' : 'out', 'amount' => Money::db(Money::cents($e['amount'])), 'purpose' => $e['purpose'],
-                    'code' => $e['code'], 'cp_name' => $e['cp_name'], 'cp_account' => $e['cp_account'], 'reference' => $e['bank_ref']];
+                $r = self::red($e);
 
                 return self::predlog($firm, $r, $ba->currency, (string) $i['date']) + $r;
             }, $i['entries']);
-            $novi[] = self::save($firm, $user, [
+            $novo = self::save($firm, $user, [
                 'bank_account_id' => $ba->id, 'number' => $i['izvod_broj'], 'date' => $i['date'], 'opening' => $i['opening'] ?? 0,
                 'closing' => $i['closing'] ?? 0, 'rate' => null, 'source' => 'mt940', 'rows' => $rows,
-            ])->id;
+            ]);
+            BankStatementFile::zachuvaj($novo, $original, $ime);
+            $novi[] = $novo->id;
         }
 
         return ['created' => $novi, 'skipped' => $preskok];
@@ -153,6 +179,10 @@ final class Banka
             return $konto('pazar');
         }
 
+        if ($r['direction'] === 'out' && $valuta === 'MKD' && ($slot = self::plata($r))) {
+            return ['account_id' => Konta::id($firm, 'plata', $slot), 'partner_id' => null];
+        }
+
         $p = PartnerAccount::where('firm_id', $firm->id)->where('number', Smetka::domashna($r['cp_account'] ?? ''))->value('partner_id')
             ?? self::poIme($firm, $r['cp_name'] ?? null);
         if (! $p) {
@@ -165,7 +195,31 @@ final class Banka
             return ['account_id' => null, 'partner_id' => null];
         }
 
-        return self::faktura($firm, ['account_id' => self::kontoPartner($firm, Partner::findOrFail($p), $r['direction']), 'partner_id' => $p], $r, $valuta);
+        return self::zaKlient($firm, Partner::findOrFail($p), $r, $valuta);
+    }
+
+    /**
+     * Плата (101) и придонесите од МПИН: имињата на сметките на фондовите ги пишува банката.
+     * ⚠ „Danok“ намерно НЕ: ист назив има и данокот на кирија, а тој е друга обврска — го бира човекот.
+     */
+    private static function plata(array $r): ?string
+    {
+        $ime = mb_strtolower(trim((string) ($r['cp_name'] ?? '')));
+
+        return match (true) {
+            ($r['code'] ?? '') === '101'         => 'neto',
+            str_starts_with($ime, 'penzisk')     => 'pio',
+            str_starts_with($ime, 'zdravstvo')   => 'zdravstvo',
+            str_starts_with($ime, '0.5% dodatn') => 'dop_zdravstvo',
+            str_starts_with($ime, 'vrabotuvanj') => 'vrabotuvanje',
+            default                              => null,
+        };
+    }
+
+    /** Познат клиент: неговото конто, и фактурата ако се препознава. */
+    public static function zaKlient(Firm $firm, Partner $p, array $r, string $valuta = 'MKD'): array
+    {
+        return self::faktura($firm, ['account_id' => self::kontoPartner($firm, $p, $r['direction']), 'partner_id' => $p->id], $r, $valuta);
     }
 
     /** Истото конто на кое се книжи неговата фактура — инаку уплатата не ја затвора. */
@@ -224,11 +278,32 @@ final class Banka
         return Money::cents($s->closing) - $c;
     }
 
+    /**
+     * Фактурата прокнижена ПО внесувањето на изводот: ставката го носи нејзиниот број, а врска уште нема.
+     * Се врзува по точно ист број кај истиот клиент и конто, дури сега — пред книжење.
+     */
+    private static function vrzi(Firm $firm, BankStatement $s): void
+    {
+        $otvoreni = [];
+        foreach ($s->rows as $r) {
+            if ($r->match_line_id || ! $r->partner_id || ! $r->account_id || ! $r->doc_number) {
+                continue;
+            }
+            $znak = $r->direction === 'in' ? 1 : -1;
+            $isti = ($otvoreni["{$r->partner_id}|{$r->account_id}"] ??= app(OpenItems::class)->list($firm, $r->partner_id, $r->account_id))
+                ->filter(fn ($o) => $o['doc_number'] === $r->doc_number && $o['remaining'] * $znak > 0 && ($s->bankAccount->currency === 'MKD' || $o['currency'] === $s->bankAccount->currency));
+            if ($isti->count() === 1) {
+                $r->match_line_id = $isti->first()['line_id'];
+            }
+        }
+    }
+
     /** @return list<array<string, mixed>> */
     public static function stavki(BankStatement $s): array
     {
         $s->loadMissing('rows.account', 'rows.partner', 'bankAccount');
         $firm = Firm::findOrFail($s->firm_id);
+        self::vrzi($firm, $s);
         $valuta = $s->bankAccount->currency;
         $kurs = $valuta === 'MKD' ? 1.0 : (float) $s->rate;
         $den = fn (int $c) => (int) round($c * $kurs);
@@ -244,8 +319,10 @@ final class Banka
             }
             $c = Money::cents($r->amount);
             $m = $den($c);
-            $vkupno[$r->direction] += $m;
-            $fc[$r->direction] += $c;
+            if (! $r->netted) {
+                $vkupno[$r->direction] += $m;
+                $fc[$r->direction] += $c;
+            }
             $znak = $r->direction === 'out' ? 1 : -1;
             $l = ['account_id' => $r->account_id, 'partner_id' => $r->partner_id, 'cost_center_id' => $r->cost_center_id, 'doc_number' => $r->doc_number,
                 'debit' => Money::db($r->direction === 'out' ? $m : 0), 'credit' => Money::db($r->direction === 'in' ? $m : 0),
@@ -321,6 +398,7 @@ final class Banka
                     OpenItemMatch::create(['firm_id' => $firm->id, 'line_a_id' => $l->id, 'line_b_id' => $para, 'amount' => Money::db(abs(Money::cents($l->debit) - Money::cents($l->credit))), 'kind' => 'auto', 'created_by' => $user->id]);
                 }
             }
+            $s->rows->filter->isDirty('match_line_id')->each->save();
             $s->update(['status' => 'posted', 'journal_entry_id' => $e->id]);
 
             return $e;
