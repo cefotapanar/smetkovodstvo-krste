@@ -117,6 +117,7 @@
 |---|---|
 | `GET system/schema` | состојба на базата: `pending`, `ahead`, `applied` (број), `head`, `guard_on`, `paused_till`, `database`, `db_guard` (дали тригерите што ги чуваат прокнижените налози постојат) |
 | `POST system/schema/migrate` | ги извршува миграциите (со заклучување против двојно пуштање) → `{ ok, message, output }` |
+| `GET start-over` · `POST start-over` `{word: "ИЗБРИШИ"}` | (X-Firm, главен администратор) ги празни книгите на фирмата и отклучува сè во Крсте; само во пробниот период, инаку 409. GET кажува што се брише (`delete`, `keep`, `allowed`) |
 | `POST system/schema/pause` · `resume` | стражарот 30 мин. исклучен / пак вклучен |
 | `GET system/firms` | сите фирми |
 | `POST system/firms` | нова фирма: `name`*, `short_name`, `tax_id`* (ЕДБ, 13 цифри), `reg_no` (ЕМБС), `activity_code` (НКД), `size` (`micro`/`small`/`medium`/`large`), `vat_period`* (`month`/`quarter`), `address`, `is_active` |

@@ -134,6 +134,12 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
                 Route::delete('partners/{id}', [CatalogController::class, 'deletePartner'])->whereNumber('id')->name('partners.destroy');
             });
 
+            // Празнење на книгите, само во пробниот период — App\Actions\System\Pocetok.
+            Route::middleware('super')->controller(SystemController::class)->group(function () {
+                Route::get('start-over', 'pocetok')->name('start-over');
+                Route::post('start-over', 'isprazni')->name('start-over.run');
+            });
+
             // Преземање од „Управник КРСТЕ“ (клиенти, артикли, документи) — App\Moduli\Krste.
             Route::prefix('krste')->name('krste.')->controller(KrsteController::class)->group(function () {
                 Route::middleware('super')->group(function () {

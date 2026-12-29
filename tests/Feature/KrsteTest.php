@@ -127,6 +127,55 @@ class KrsteTest extends TestCase
         return [$f, $u];
     }
 
+    /** „Почни од почеток“: книгите празни, подесувањата тука, а во Крсте ништо не останува заклучено. */
+    public function test_pochni_od_pochetok(): void
+    {
+        [$f, $u] = $this->povrzana();
+        [$drugaF, $drugU] = $this->ledgerFirm();
+        $this->entry($drugaF, $drugU, [['100', 5, 0], ['900', 0, 5]])->assertCreated();
+        $this->klienti = [$this->k(1)];
+        $this->f(1);
+        $this->f(2);
+        $api = fn ($m, $p, $d = []) => $this->as($u, $f)->json($m, "/api/v1/$p", $d);
+        $api('POST', 'krste/refresh')->assertOk();
+        $api('POST', 'krste/sales_invoice/import', ['status' => 'new'])->assertJsonPath('imported', 2);
+        $d = \App\Models\Document::ofFirm($f)->orderBy('id')->get();
+        $api('POST', "r/inbox/{$d[0]->id}/post")->assertOk();
+        $this->assertSame(['booked', 'taken'], array_column($this->dok, 'state'));
+        $konta = \DB::table('accounts')->where('firm_id', $f->id)->count();
+
+        $broj = fn ($t) => \DB::table($t)->where('firm_id', $f->id)->count();
+        $api('POST', 'start-over', ['word' => 'ИЗБРИШИ'])->assertForbidden();        // само главен администратор
+        $u->forceFill(['is_super' => true])->save();
+        $drugU->forceFill(['is_super' => true])->save();
+        $api('POST', 'start-over', ['word' => 'да'])->assertStatus(422);
+        $this->padnat = true;
+        $api('POST', 'start-over', ['word' => 'ИЗБРИШИ'])->assertStatus(422);
+        $this->padnat = false;
+        $this->smeeVrati = false;       // пробниот период заврши во меѓувреме
+        $api('POST', 'start-over', ['word' => 'ИЗБРИШИ'])->assertStatus(409);
+        $this->assertSame([2, 1], [$broj('documents'), $broj('journal_entries')]);
+        $this->assertTrue(\App\Support\LedgerGuard::isInstalled());
+
+        $this->smeeVrati = true;
+        $api('GET', 'start-over')->assertOk()->assertJsonFragment(['label' => 'фактури и документи', 'count' => 2]);
+        $api('POST', 'start-over', ['word' => 'ИЗБРИШИ'])->assertOk()->assertJsonPath('guard', true);
+        foreach (['documents', 'journal_entries', 'partners', 'items', 'erp_records', 'journal_counters'] as $t) {
+            $this->assertSame(0, $broj($t), $t);
+        }
+        $this->assertSame(['ready', 'ready'], array_column($this->dok, 'state'));
+        $this->assertSame($konta, \DB::table('accounts')->where('firm_id', $f->id)->count());
+        $this->assertSame(1, \DB::table('journal_entries')->where('firm_id', $drugaF->id)->count());
+
+        // Од почеток: пак се нуди, се презема и се книжи со број 1.
+        $api('POST', 'krste/refresh')->assertOk();
+        $api('POST', 'krste/sales_invoice/import', ['status' => 'new'])->assertJsonPath('imported', 2);
+        $api('POST', 'r/inbox/'.\App\Models\Document::ofFirm($f)->min('id').'/post')->assertOk();
+        $this->assertSame([1, 1], [$broj('journal_entries'), (int) \DB::table('journal_entries')->where('firm_id', $f->id)->value('chain_seq')]);
+        $this->smeeVrati = true;
+        $this->as($drugU, $drugaF)->postJson('/api/v1/start-over', ['word' => 'ИЗБРИШИ'])->assertStatus(409);     // без врска со Крсте
+    }
+
     private function broevi(array $o): array
     {
         return array_map(fn ($k) => array_intersect_key($k, ErpRecord::SOSTOJBI), array_column($o['kinds'], null, 'key'));

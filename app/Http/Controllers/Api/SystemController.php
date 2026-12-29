@@ -64,6 +64,20 @@ class SystemController extends ApiController
         return response()->json(['message' => $schema->resume()]);
     }
 
+    // ── Почеток (само во пробниот период) ───────────────────────────────────
+
+    public function pocetok(\App\Actions\System\Pocetok $p): JsonResponse
+    {
+        return response()->json($p->pregled(Firm::current()));
+    }
+
+    public function isprazni(\Illuminate\Http\Request $r, \App\Actions\System\Pocetok $p): JsonResponse
+    {
+        $r->validate(['word' => ['required', 'in:'.$p::ZBOR]], ['word.*' => 'Напиши го зборот '.$p::ZBOR.'.']);
+
+        return response()->json($p->run(Firm::current()));
+    }
+
     // ── Бекап ───────────────────────────────────────────────────────────────
 
     public function backup(\App\Actions\System\DatabaseBackup $b): \Symfony\Component\HttpFoundation\StreamedResponse

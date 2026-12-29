@@ -703,6 +703,33 @@ final class Krste
         return ErpRecord::ofFirm($f)->where('kind', $vid)->whereNull('local_id')->whereIn('id', $ids)->update(['skipped_at' => $da ? now() : null]);
     }
 
+    public static function povrzana(Firm $f): bool
+    {
+        return self::ima() && ErpConnection::ofFirm($f)->exists();
+    }
+
+    /** Освежување од друг компјутер не смее да влезе среде празнењето. Првото преземање потоа е пак „прво“. */
+    public static function zakluci(Firm $f): void
+    {
+        ErpConnection::ofFirm($f)->lockForUpdate()->firstOrFail()->update(['first_sync_at' => null, 'last_sync_at' => null]);
+    }
+
+    /** Сè означено таму → пак „за книжење“ (`Pocetok`). Едно одбиено запира сè: заклучена фактура без книжење тука никој не би ја отклучил. */
+    public static function oslobodi(Firm $f): void
+    {
+        $c = ErpConnection::ofFirm($f)->firstOrFail();
+        foreach (array_keys(self::VIDOVI) as $vid) {
+            if (! self::lanec($f, $vid)) {
+                continue;
+            }
+            $zapisi = ErpRecord::ofFirm($f)->where('kind', $vid)->where('gone', false)->get(['id', 'external_id']);
+            $o = self::prati($c, $vid, 'release', $zapisi);
+            if ($e = $zapisi->first(fn ($e) => empty($o[$e->external_id]['ok']))) {
+                throw new DocumentLocked(($o[$e->external_id]['message'] ?? null) ?: 'Крсте не ги отклучи документите — ништо не е избришано.');
+            }
+        }
+    }
+
     /** Избришан кај нас → да не се понуди веднаш пак како „нов“. */
     public static function izbrishan(Firm $f, string $vid, int $localId): void
     {
