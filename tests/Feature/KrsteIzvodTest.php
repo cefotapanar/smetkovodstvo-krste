@@ -191,9 +191,20 @@ class KrsteIzvodTest extends TestCase
         $this->assertSame('ИФ-1', $this->konta($s)[0][3]);
         $this->assertSame($s->id, ErpRecord::where('kind', 'bank_statement')->value('local_id'));
 
-        // Избришан кај нас → не се нуди веднаш пак.
+        // Избришан кај нас → пак се нуди, и по освежување, и се презема одново.
         $this->api('DELETE', "r/bank-statements/{$s->id}")->assertOk();
-        $this->assertSame([0, 1], [BankStatementFile::count(), ErpRecord::ofFirm($this->f)->voSostojba('skipped')->where('kind', 'bank_statement')->count()]);
+        $broj = fn ($st) => ErpRecord::ofFirm($this->f)->voSostojba($st)->where('kind', 'bank_statement')->count();
+        $this->assertSame([0, 1, 0], [BankStatementFile::count(), $broj('new'), $broj('skipped')]);
+        $this->api('POST', 'krste/refresh')->assertOk();
+        $this->assertSame([1, 0], [$broj('new'), $broj('skipped')]);
+        $this->uvezi()->assertJsonPath('imported', 1);
+        $this->assertSame([1, 1, 0], [BankStatement::count(), BankStatementFile::count(), $broj('new')]);
+
+        // Рачно прескокнатиот останува прескокнат.
+        $this->api('DELETE', 'r/bank-statements/'.BankStatement::value('id'))->assertOk();
+        $this->api('POST', 'krste/bank_statement/skip', ['ids' => [ErpRecord::where('kind', 'bank_statement')->value('id')], 'skip' => true])->assertOk();
+        $this->api('POST', 'krste/refresh')->assertOk();
+        $this->assertSame([0, 1], [$broj('new'), $broj('skipped')]);
     }
 
     public function test_lanec_kako_kaj_fakturite(): void

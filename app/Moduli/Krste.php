@@ -728,12 +728,15 @@ final class Krste
         ErpConnection::ofFirm($f)->lockForUpdate()->firstOrFail()->update(['first_sync_at' => null, 'last_sync_at' => null]);
     }
 
-    /** Избришан кај нас → да не се понуди веднаш пак како „нов“. */
+    /**
+     * Избришан кај нас. Клиент или артикл → „Прескокнат“: таму го нуди самото постоење, па би се вратил веднаш.
+     * Извод → пак „Нов“: таму го нуди „Книжи“ од човек, а се брише токму за да се преземе одново.
+     */
     public static function izbrishan(Firm $f, string $vid, int $localId): void
     {
         if (self::ima()) {
             ErpRecord::ofFirm($f)->where('kind', $vid)->where('local_id', $localId)
-                ->update(['local_id' => null, 'imported_hash' => null, 'imported_data' => null, 'imported_at' => null, 'skipped_at' => now()]
+                ->update(['local_id' => null, 'imported_hash' => null, 'imported_data' => null, 'imported_at' => null, 'skipped_at' => in_array($vid, ['customer', 'item'], true) ? now() : null]
                     // Во живо избришан сторниран документ таму и понатаму е заклучен.
                     + (self::imaPogled() && self::proben($f) ? ['reversed' => false] : []));
         }
