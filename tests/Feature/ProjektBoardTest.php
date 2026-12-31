@@ -24,7 +24,7 @@ class ProjektBoardTest extends TestCase
     public function test_bez_najava_kon_login(): void
     {
         $this->get('/')->assertRedirect('/login');
-        $this->get('/login')->assertOk()->assertSee('Сметководство КРСТЕ');
+        $this->get('/login')->assertOk()->assertSee('Конто КРСТЕ');
     }
 
     public function test_najava(): void

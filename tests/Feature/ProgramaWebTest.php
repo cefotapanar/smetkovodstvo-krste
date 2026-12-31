@@ -46,7 +46,7 @@ class ProgramaWebTest extends TestCase
             $this->get('/programa')->assertRedirect('/login');
             $u = $this->makeUser();
             $this->actingAs($u)->get('/')->assertSee('Програма за Windows 1.0.0');
-            $this->actingAs($u)->get('/programa')->assertOk()->assertDownload('SmetkovodstvoKrste.zip');
+            $this->actingAs($u)->get('/programa')->assertOk()->assertDownload('KontoKrste.zip');
         } finally {
             File::deleteDirectory($dir);
         }

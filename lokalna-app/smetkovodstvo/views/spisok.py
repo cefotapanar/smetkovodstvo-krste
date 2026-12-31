@@ -256,6 +256,7 @@ class ListScreen(Screen):
             work=lambda: self.api.get(f"{self.pateka}/{rec_id}"),
             done=lambda res: self._otvori_forma(res.get("data")),
             fail=self._greska,
+            otvora=True,
         )
 
     def izbrishi(self) -> None:

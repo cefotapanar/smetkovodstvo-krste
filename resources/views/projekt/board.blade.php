@@ -1,6 +1,6 @@
 @extends('projekt.layout')
 
-@section('title', 'Работна табла — Сметководство КРСТЕ')
+@section('title', 'Работна табла — Конто КРСТЕ')
 
 @section('head')
 <style>
@@ -99,7 +99,7 @@
 @section('body')
 <header class="top">
   <div class="top-in">
-    <span class="brand">Сметководство КРСТЕ<small>работна табла на проектот</small></span>
+    <span class="brand">Конто КРСТЕ<small>работна табла на проектот</small></span>
     <span class="temp">привремена страница — се брише по завршувањето</span>
     @if ($programa['verzija'])<a class="btn small ok" href="{{ route('programa') }}">⬇ Програма за Windows {{ $programa['verzija'] }}</a>@endif
     <a class="btn small jump" href="#odluki">Прашања и одлуки ↓</a>

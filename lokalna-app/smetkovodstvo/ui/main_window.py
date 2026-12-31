@@ -76,7 +76,7 @@ class MainWindow(tk.Tk):
         self.krste_n = 0
         #: Пробен период (прекинувачот е во Крсте): се раскнижува со еден клик. Во живо го нема.
         self.krste_proben = False
-        self.title(f"Сметководство КРСТЕ — {self.company_name}")
+        self.title(f"Конто КРСТЕ — {self.company_name}")
         # Големината при „Врати надолу“ (двоен клик на насловот); програмата
         # СЕ ОТВОРА максимизирана — документите со многу колони (фактура,
         # испратница) во прозорец 1100 точки ги кријат цените зад лизгач.
@@ -233,7 +233,7 @@ class MainWindow(tk.Tk):
         left.pack_propagate(False)
 
         # Над менито: назад на Почетната (како логото горе-лево на веб).
-        ttk.Button(left, text="🏠  Сметководство КРСТЕ · Почетна", style="Pocetna.TButton",
+        ttk.Button(left, text="🏠  Конто КРСТЕ · Почетна", style="Pocetna.TButton",
                    command=self._show_welcome).pack(fill="x", padx=(6, 0), pady=(6, 0))
         self.nav = ttk.Treeview(left, show="tree", selectmode="browse")
         self.nav.pack(fill="both", expand=True, padx=(6, 0), pady=6)
@@ -269,7 +269,7 @@ class MainWindow(tk.Tk):
         tk.Frame(self, height=4, bg=N["akcent"]).pack(fill="x")
         lenta = tk.Frame(self, bg=N["lenta"])
         lenta.pack(fill="x")
-        tk.Label(lenta, text="Сметководство КРСТЕ", bg=N["lenta"], fg=N["tekst"],
+        tk.Label(lenta, text="Конто КРСТЕ", bg=N["lenta"], fg=N["tekst"],
                  font=F["podnaslov"]).pack(side="left", padx=(22, 10), pady=7)
         tk.Label(lenta, text=self.company_name, bg=N["akcent"], fg="#FFFFFF", font=F["bold"],
                  padx=10, pady=2).pack(side="left")
@@ -592,7 +592,7 @@ class MainWindow(tk.Tk):
         t["ekran"].focus_set()
         self._n_lenta.oboj(kluch)
         self._tekoven_ekran = t["naslov"]
-        self.title(f"Сметководство КРСТЕ — {self.company_name}" + ("" if kluch == "pocetna" else f" — {t['naslov']}"))
+        self.title(f"Конто КРСТЕ — {self.company_name}" + ("" if kluch == "pocetna" else f" — {t['naslov']}"))
         self.set_status("")
         self._n_oznaci(t["item"])
 
@@ -731,7 +731,7 @@ class MainWindow(tk.Tk):
         if theme.napredna():
             self._n_tab_pocetna()
             return
-        self.title(f"Сметководство КРСТЕ — {self.company_name}")
+        self.title(f"Конто КРСТЕ — {self.company_name}")
         for child in self.content.winfo_children():
             child.destroy()
         # Изборот во менито се брише — инаку повторен клик на истиот екран
@@ -860,7 +860,7 @@ class MainWindow(tk.Tk):
         self._tekoven_ekran = item.label
         # Почетната ги реди копчињата по ова (ui/koristenje.py).
         koristenje.zabelezi(item.kluch)
-        self.title(f"Сметководство КРСТЕ — {self.company_name} — {screen.naslov or item.label}")
+        self.title(f"Конто КРСТЕ — {self.company_name} — {screen.naslov or item.label}")
 
     def _watch_connection(self) -> None:
         if not self.winfo_exists():
@@ -1039,7 +1039,7 @@ class MainWindow(tk.Tk):
     def _about(self) -> None:
         widgets.info(
             self,
-            f"Сметководство КРСТЕ — локална апликација\n"
+            f"Конто КРСТЕ — локална апликација\n"
             f"Верзија {VERSION}\n\n"
             f"Сервер: {self.client.base_url}\n"
             f"Верзија на серверот: {self.erp_version}\n\n"

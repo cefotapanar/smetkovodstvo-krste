@@ -267,10 +267,11 @@ class Spisok(ListScreen):
             return
         self.povik(f"{self.pateka}/{rid}/{akcija}", telo, po)
 
-    def povik(self, pateka: str, telo: dict | None = None, po=None, metod: str = "post", timeout: int | None = None) -> None:
+    def povik(self, pateka: str, telo: dict | None = None, po=None, metod: str = "post", timeout: int | None = None,
+              otvora: bool = False) -> None:
         self.status("Работам…")
         self.fetch(work=lambda: getattr(self.api, metod)(pateka, telo or {}, **({"timeout": timeout} if timeout else {})),
-                   done=po or self._po_zapis, fail=self.greska)
+                   done=po or self._po_zapis, fail=self.greska, otvora=otvora)
 
     def greska(self, e: Exception) -> None:
         # 422 носи конкретна причина („Ставка 3: нема конто“), не само „податоците не се исправни“.
@@ -292,7 +293,7 @@ class Spisok(ListScreen):
 
     def kontiraj_id(self, rid, ime: str) -> None:
         self.povik(f"{self.pateka}/{rid}/preview", {}, po=lambda r: (self.status(""), PregledKontiranje(
-            self, r.get("data", r), ime, knizi=(lambda: self.dejstvo("post", rid=rid, po=self._proknizen)) if self.moze_pisuva else None)))
+            self, r.get("data", r), ime, knizi=(lambda: self.dejstvo("post", rid=rid, po=self._proknizen)) if self.moze_pisuva else None)), otvora=True)
 
     def proknizi(self) -> None:
         z = self.zapis()
@@ -405,8 +406,8 @@ class Prozorec(tk.Toplevel):
             widgets.opis(b, opis)
         return b
 
-    def fetch(self, work, done, fail=None):
-        widgets.run_in_thread(self, work=work, done=done, fail=fail or self.greska)
+    def fetch(self, work, done, fail=None, otvora=False):
+        widgets.povik(self, self.window, work, done, fail or self.greska, otvora)
 
     def greska(self, e: Exception) -> None:
         if hasattr(e, "first"):
@@ -456,7 +457,7 @@ def iznos(v) -> str:
 
 
 def otvori_nalog(ekran, eid) -> None:
-    ekran.fetch(work=lambda: ekran.api.get(f"journal/{eid}"), done=lambda r: Nalog(ekran, r["entry"]))
+    ekran.fetch(work=lambda: ekran.api.get(f"journal/{eid}"), done=lambda r: Nalog(ekran, r["entry"]), otvora=True)
 
 
 class Nalog(Prozorec):

@@ -32,7 +32,7 @@ from .logging_setup import log
 from .paths import HERE
 from .version import VERSION
 
-EXE_NAME = "SmetkovodstvoKrste.exe"
+EXE_NAME = "KontoKrste.exe"
 
 # Никогаш не се препишуваат: подесувањата, дневниците и спасениот внес се на
 # тој компјутер, не во пакетот. Пакетот и онака не ги носи — ова е втора брава.
@@ -152,7 +152,7 @@ def _unpack(archive: Path) -> Path:
     with zipfile.ZipFile(archive) as z:
         z.extractall(folder)
 
-    # Пакетот носи една папка (SmetkovodstvoKrste\) — внатре е програмата.
+    # Пакетот носи една папка (KontoKrste\) — внатре е програмата.
     entries = [p for p in folder.iterdir() if p.is_dir()]
     root = entries[0] if len(entries) == 1 else folder
     if not (root / EXE_NAME).exists():

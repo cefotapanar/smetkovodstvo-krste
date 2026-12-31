@@ -41,7 +41,7 @@ class Screen(Spisok):
     def izmeni(self) -> None:
         i = self.izbran()
         if i:
-            self.fetch(work=lambda: self.api.get(f"{self.pateka}/{i}"), done=lambda r: Iznosi(self, r["data"]))
+            self.fetch(work=lambda: self.api.get(f"{self.pateka}/{i}"), done=lambda r: Iznosi(self, r["data"]), otvora=True)
 
 
 class Iznosi(Prozorec):

@@ -108,7 +108,7 @@ class Screen(Spisok):
         self.fetch(work=lambda: [self.api.post(f"{self.pateka}/{x}/{kako}") for x in i], done=lambda _r: self._po_zapis({"message": f"Сменети: {len(i)}."}), fail=self.greska)
 
     def od_obvrski(self) -> None:
-        self.povik("r/payment-orders/-/preview-open", {}, po=lambda r: (self.status(""), OdObvrski(self, r["data"])))
+        self.povik("r/payment-orders/-/preview-open", {}, po=lambda r: (self.status(""), OdObvrski(self, r["data"])), otvora=True)
 
 
 class OdObvrski(Prozorec):

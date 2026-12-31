@@ -1,6 +1,6 @@
 @extends('projekt.layout')
 
-@section('title', 'Најава — Сметководство КРСТЕ')
+@section('title', 'Најава — Конто КРСТЕ')
 
 @section('head')
 <style>
@@ -17,7 +17,7 @@
 <div class="wrap">
   <form class="card" method="post" action="{{ url('/login') }}">
     @csrf
-    <h1>Сметководство КРСТЕ</h1>
+    <h1>Конто КРСТЕ</h1>
     <p class="sub">Работна табла на проектот — план, прашања и одлуки.</p>
 
     @if ($errors->any())

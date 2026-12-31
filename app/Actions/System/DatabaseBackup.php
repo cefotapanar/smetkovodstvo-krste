@@ -28,7 +28,7 @@ class DatabaseBackup
             DB::statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
             DB::beginTransaction();
             try {
-                $e('-- Сметководство КРСТЕ '.config('version.number').' — '.now()->format('Y-m-d H:i:s')."\nSET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\nSET SQL_MODE='NO_AUTO_VALUE_ON_ZERO';\n\n");
+                $e('-- Конто КРСТЕ '.config('version.number').' — '.now()->format('Y-m-d H:i:s')."\nSET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\nSET SQL_MODE='NO_AUTO_VALUE_ON_ZERO';\n\n");
                 foreach (array_map(fn ($r) => array_values((array) $r)[0], DB::select('SHOW TABLES')) as $t) {
                     $sql = DB::select("SHOW CREATE TABLE `$t`")[0]->{'Create Table'} ?? null;
                     if (! $sql) {

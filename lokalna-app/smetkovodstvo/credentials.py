@@ -134,7 +134,7 @@ def _delete(target: str) -> None:
 
 def save(server_url: str, email: str, token: str) -> bool:
     """Запиши го токенот. Враќа дали успеало."""
-    return _write(_target(server_url), email, token, "Сметководство КРСТЕ — локална апликација")
+    return _write(_target(server_url), email, token, "Конто КРСТЕ — локална апликација")
 
 
 def load(server_url: str) -> tuple[str, str] | None:

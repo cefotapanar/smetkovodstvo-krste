@@ -29,15 +29,27 @@ def najgoren(parent: tk.Misc) -> tk.Misc:
     се случило ништо (29.12.2026: „Печати“ од налог). Екраните затоа смеат да дадат
     `ekran.window`; кој е над него, се гледа тука.
     """
-    try:
-        gore = parent.grab_current()
-        if gore is not None:
-            gore = gore.winfo_toplevel()
-            if gore.winfo_viewable():
-                return gore
-    except (tk.TclError, KeyError):
-        pass        # KeyError: згработ го држи паѓачка листа — неа Tkinter не ја знае
+    gore = koj_drzi(parent)
+    if gore is not None:
+        gore = gore.winfo_toplevel()
+        if gore.winfo_viewable():
+            return gore
     return parent.winfo_toplevel()
+
+
+def koj_drzi(w: tk.Misc) -> tk.Misc | None:
+    """
+    Кој го држи внесот (`grab_current`), без да падне.
+
+    ⚠ Отворена паѓачка листа е прозорец што го прави самиот Tk (`….popdown`) и Tkinter не го знае:
+    `grab_current()` фрла KeyError. На 30.12.2026 така падна „Распореди“ — одговорот стигна додека
+    листата беше отворена. Листата му припаѓа на полето — се враќа тоа.
+    """
+    try:
+        pat = str(w.tk.call("grab", "current", w._w))
+        return w.nametowidget(pat.split(".popdown")[0]) if pat else None
+    except (tk.TclError, KeyError):
+        return None
 
 
 def error(parent, message: str, title: str = "Грешка") -> None:
@@ -280,7 +292,7 @@ def zgrabi(prozorec: tk.Toplevel) -> None:
 
     def na_unmap(e):
         # Само тој што го ДРЖИ: под вгнезден дијалог формата не смее да го земе прва.
-        if e.widget is prozorec and prozorec.grab_current() is prozorec:
+        if e.widget is prozorec and koj_drzi(prozorec) is prozorec:
             prozorec.grab_release()
             prozorec._chekaGrab = True
 
@@ -294,7 +306,8 @@ def zemi_grab(prozorec: tk.Toplevel) -> None:
     ⚠ Tk тоа не го прави сам: по вгнезден дијалог (нов клиент од форма) формата
     остануваше немодална и под неа можеше да се отвори друг документ.
     """
-    pred = prozorec.grab_current()
+    pred = koj_drzi(prozorec)
+    pred = pred and pred.winfo_toplevel()     # полето → формата во која е
     zgrabi(prozorec)
     if pred is None or pred is prozorec:
         return
@@ -367,6 +380,55 @@ def run_in_thread(widget: tk.Misc, work: Callable, done: Callable, fail: Callabl
 
     threading.Thread(target=runner, daemon=True).start()
     widget.after(every_ms, poll)
+
+
+def _kluch(work: Callable) -> tuple:
+    """Истото дејство на истиот запис: ист код и исти вредности во него (патека, тело, избран запис)."""
+    def vrednost(c):
+        try:
+            return c.cell_contents
+        except ValueError:      # уште недоделена променлива
+            return None
+    return work.__code__, work.__defaults__, tuple(vrednost(c) for c in work.__closure__ or ())
+
+
+def povik(domakjin: tk.Misc, window, work: Callable, done: Callable, fail: Callable, otvora: bool = False) -> None:
+    """
+    `run_in_thread` за дејство што човекот го побарал со клик — заштитено од повторен клик.
+
+    ⚠ 30.12.2026: врската застана 15 s, „Распореди“ беше кликнато пет пати, и кога тргна се отворија
+    пет прозорци еден врз друг. Исто дејство на истиот запис затоа не тргнува додека првото трае
+    (важи и за запишување: двоен „Прокнижи“). `otvora` — одговорот отвора прозорец: важи само
+    последниот клик, и само ако човекот уште е таму каде што кликнал.
+    """
+    vo_tek = window.__dict__.setdefault("_vo_tek", [])
+    vo_tek[:] = [x for x in vo_tek if x[0].winfo_exists()]      # екран затворен пред одговорот
+    kluch = _kluch(work)
+    if any(d is domakjin and k == kluch for d, k in vo_tek):
+        window.set_status("Веќе работам на тоа — чекам одговор од серверот…")
+        return
+    red = (domakjin, kluch)
+    vo_tek.append(red)
+
+    if otvora:
+        broj = window._otvora = getattr(window, "_otvora", 0) + 1
+        gore, ekran = najgoren(domakjin), window.tekoven_ekran()
+        domakjin.configure(cursor="watch")
+
+    def kraj(fn):
+        def stigna(rez):
+            vo_tek[:] = [x for x in vo_tek if x is not red]
+            if otvora:
+                if broj != window._otvora:
+                    return          # во меѓувреме е кликнато друго
+                domakjin.configure(cursor="")
+                if najgoren(domakjin) is not gore or window.tekoven_ekran() is not ekran:
+                    window.set_status("")
+                    return          # отворил друго — не му се фрла прозорец врз него
+            fn(rez)
+        return stigna
+
+    run_in_thread(domakjin, work=work, done=kraj(done), fail=kraj(fail))
 
 
 class Busy:

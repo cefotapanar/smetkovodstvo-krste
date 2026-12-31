@@ -18,8 +18,10 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
+import socket
 import threading
 import time
 import urllib.error
@@ -44,6 +46,57 @@ from .errors import (
 #: Барање подолго од ова (ms) се запишува во дневникот со поделбата од
 #: `Server-Timing` (сервер 2.264.0+) — види `_zapishi_bavno`.
 BAVNO_MS = 1500
+
+
+#: Колку се чека еден обид за поврзување, пред да се почне нов (s).
+OBID_S = 3.0
+
+
+def _povrzi(adresa, timeout=None, source_address=None):
+    """
+    Поврзување во кратки обиди, до вкупниот рок.
+
+    ⚠ Кога врската на канцеларијата ќе прекине (провајдерот ја менува адресата секој ден околу 08:33),
+    Windows го повторува истиот обид по 1, 2, 4, 8 s — интернетот е веќе назад, а програмата чека
+    уште десетина секунди. Нов обид на 3 s го скратува тоа. Барањето уште не е пратено, па ништо
+    не може да се запише двапати.
+    """
+    rok = time.monotonic() + (timeout if isinstance(timeout, (int, float)) else 20.0)
+    while True:
+        ostanuva = rok - time.monotonic()
+        try:
+            s = socket.create_connection(adresa, max(0.5, min(OBID_S, ostanuva)), source_address)
+        except TimeoutError:
+            if time.monotonic() >= rok - 0.5:
+                raise
+            continue
+        s.settimeout(timeout if isinstance(timeout, (int, float)) else 20.0)
+        return s
+
+
+class _Http(http.client.HTTPConnection):
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self._create_connection = _povrzi
+
+
+class _Https(http.client.HTTPSConnection):
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self._create_connection = _povrzi
+
+
+class _OtvoriHttp(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_Http, req)
+
+
+class _OtvoriHttps(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_Https, req, context=self._context)
+
+
+_otvori = urllib.request.build_opener(_OtvoriHttp, _OtvoriHttps).open
 
 
 def _server_timing(zaglavie: str | None) -> dict:
@@ -219,7 +272,7 @@ class ApiClient:
         if self.token:
             req.add_header("Authorization", "Bearer " + self.token)
         try:
-            with urllib.request.urlopen(req, timeout=timeout or self.timeout) as res:
+            with _otvori(req, timeout=timeout or self.timeout) as res:
                 telo = res.read()
                 opis = res.headers.get("Content-Disposition") or ""
         except urllib.error.HTTPError as e:
@@ -292,7 +345,7 @@ class ApiClient:
             req.add_header("Authorization", "Bearer " + self.token)
 
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as res,                     open(dest, "wb") as out:
+            with _otvori(req, timeout=self.timeout) as res,                     open(dest, "wb") as out:
                 total = int(res.headers.get("Content-Length") or 0)
                 done = 0
                 while True:
@@ -417,7 +470,7 @@ class ApiClient:
             # `timeout` по повик: AI-то бара на интернет и знае да потрае
             # 30–40 секунди, а стандардниот рок е скроен за обични повици.
             # Кус рок таму изгледа како „не најде", а тоа е сосема друго.
-            with urllib.request.urlopen(req, timeout=timeout or self.timeout) as res:
+            with _otvori(req, timeout=timeout or self.timeout) as res:
                 t_zaglavje = time.perf_counter()
                 telo = res.read()
                 self._zapishi_bavno(method, path, t0, t_zaglavje, len(telo),

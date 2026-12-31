@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Сметководство КРСТЕ — локална Windows апликација.
+Конто КРСТЕ — локална Windows апликација.
 
 Тек при пуштање:
   1. Само една копија (именуван mutex).
@@ -56,7 +56,8 @@ def single_instance() -> bool:
 def pokazi_ja_prvata() -> bool:
     """
     Втор клик на иконата: наместо само „веќе е отворен“, постоечкиот прозорец
-    доаѓа напред. Се бара по патеката на програмата, не само по насловот.
+    доаѓа напред. Се бара по папката на програмата, не само по насловот
+    (до 1.11.0 се викаше SmetkovodstvoKrste.exe — старата кратенка и понатаму работи).
     """
     if sys.platform != "win32":
         return False
@@ -71,7 +72,7 @@ def pokazi_ja_prvata() -> bool:
     def eden(h, _):
         ime = ctypes.create_unicode_buffer(200)
         u.GetWindowTextW(h, ime, 200)
-        if not u.IsWindowVisible(h) or not ime.value.startswith("Сметководство КРСТЕ"):
+        if not u.IsWindowVisible(h) or not ime.value.startswith("Конто КРСТЕ"):
             return True
         pid = wintypes.DWORD()
         u.GetWindowThreadProcessId(h, ctypes.byref(pid))
@@ -79,7 +80,7 @@ def pokazi_ja_prvata() -> bool:
         if p:
             pat, n = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
             if k.QueryFullProcessImageNameW(p, 0, pat, ctypes.byref(n)) \
-                    and pat.value.lower() == sys.executable.lower() and pid.value != os.getpid():
+                    and os.path.dirname(pat.value).lower() == os.path.dirname(sys.executable).lower() and pid.value != os.getpid():
                 najdeni.append(h)
             k.CloseHandle(p)
         return True
@@ -201,7 +202,7 @@ def main() -> int:
     # Темата ПРЕД секој прозорец — и најавата е во неа (види ui/theme.py).
     theme.postavi_rezhim(config.zemi("izgled", "tema", "napredna"))
     setup(keep_days=config.keep_days)
-    log.info("Сметководство КРСТЕ (локална) %s се пушта — сервер %s · процес %s · Windows %s",
+    log.info("Конто КРСТЕ (локална) %s се пушта — сервер %s · процес %s · Windows %s",
              VERSION, config.url, os.getpid(), sys.getwindowsversion().build
              if hasattr(sys, "getwindowsversion") else "?")
 
@@ -217,7 +218,7 @@ def main() -> int:
             return 1
         root = tk.Tk()
         root.withdraw()
-        widgets.error(root, "Сметководство КРСТЕ веќе е отворен.\n"
+        widgets.error(root, "Конто КРСТЕ веќе е отворен.\n"
                             "Погледни ја лентата со задачи.", "Веќе работи")
         root.destroy()
         return 1

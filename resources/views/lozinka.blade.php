@@ -1,6 +1,6 @@
 @extends('projekt.layout')
 
-@section('title', 'Нова лозинка — Сметководство КРСТЕ')
+@section('title', 'Нова лозинка — Конто КРСТЕ')
 
 @section('head')
 <style>

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/favicon.ico">
 <meta name="robots" content="noindex, nofollow">
-<title>@yield('title', 'Сметководство КРСТЕ')</title>
+<title>@yield('title', 'Конто КРСТЕ')</title>
 <style>
   :root {
     --bg: #f4f5f7; --panel: #ffffff; --ink: #1c2430; --muted: #5f6b7a; --line: #dde1e7;

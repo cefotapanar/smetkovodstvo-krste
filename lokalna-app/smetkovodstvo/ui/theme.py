@@ -327,7 +327,7 @@ def apply(root: tk.Misc, tema: str = "windows", family: str = "", size: int = 0)
     # Бришење и сторно: црвен текст, обично копче (0.118.0) — стојат до „Измени“, па мора да се разликуваат.
     style.configure("Opasno.TButton", foreground=C["danger"])
     style.map("Opasno.TButton", foreground=[("disabled", C["k_onev_tekst"])])
-    # „Сметководство КРСТЕ · Почетна“ над менито.
+    # „Конто КРСТЕ · Почетна“ над менито.
     style.configure("Pocetna.TButton", font=FONTS["bold"], padding=(6, 6), anchor="w")
     style.configure("LampOk.TLabel", foreground=C["ok"], font=FONTS["bold"])
     style.configure("LampBad.TLabel", foreground=C["danger"], font=FONTS["bold"])

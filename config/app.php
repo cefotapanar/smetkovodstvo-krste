@@ -13,7 +13,7 @@ return [
     |
     */
 
-    'name' => env('APP_NAME', 'Сметководство КРСТЕ'),
+    'name' => env('APP_NAME', 'Конто КРСТЕ'),
 
     // Клуч за public/clear-cache.php и public/sistem.php. Без него двете одбиваат.
     'clear_cache_key' => env('CLEAR_CACHE_KEY'),

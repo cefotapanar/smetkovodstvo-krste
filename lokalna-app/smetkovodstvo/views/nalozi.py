@@ -88,8 +88,8 @@ class EkranOd:
     def status(self, t):
         self.window.set_status(t)
 
-    def fetch(self, work, done, fail=None):
-        widgets.run_in_thread(self.window, work=work, done=done, fail=fail or self.window.handle_api_error)
+    def fetch(self, work, done, fail=None, otvora=False):
+        widgets.povik(self.window, self.window, work, done, fail or self.window.handle_api_error, otvora)
 
     def load(self):
         pass
@@ -196,12 +196,12 @@ class Screen(Spisok):
         elif z["status"] == "posted" or not self.moze_pisuva:
             self.kontiranje()
         else:
-            self.fetch(work=lambda: self.api.get(f"journal/{z['id']}"), done=lambda r: self._otvori_forma(r["entry"]))
+            self.fetch(work=lambda: self.api.get(f"journal/{z['id']}"), done=lambda r: self._otvori_forma(r["entry"]), otvora=True)
 
     def kopiraj(self) -> None:
         z = self.zapis()
         if z is not None:
-            self.fetch(work=lambda: self.api.get(f"journal/{z['id']}"), done=lambda r: self._otvori_forma(None, self.vrednosti_forma(r["entry"])))
+            self.fetch(work=lambda: self.api.get(f"journal/{z['id']}"), done=lambda r: self._otvori_forma(None, self.vrednosti_forma(r["entry"])), otvora=True)
 
     def polinja_forma(self, z):
         return [F("journal_type_id", "Вид на налог", kind="combo", col=4, values=self._vidovi, required=True),

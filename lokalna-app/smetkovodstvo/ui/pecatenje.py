@@ -446,7 +446,7 @@ def _so_broj(pat: str, n: int) -> str:
 
 
 def pecati_pdf(pdf: bytes, ime: str, kopii: int = 1, dm: bytes | None = None,
-               strani: list[int] | None = None, rachno: bool = False, naslov: str = "Сметководство КРСТЕ",
+               strani: list[int] | None = None, rachno: bool = False, naslov: str = "Конто КРСТЕ",
                datoteka: str | None = None, napredok=None, stop=None) -> int:
     """
     PDF на печатач. Во НИШКА — прима само бајти и имиња. Враќа колку страни
@@ -907,4 +907,4 @@ def pecati_html(ekran, pateka: str, params: dict | None = None, *, vid: str = "d
             return
         ekran.window.handle_api_error(e)
 
-    ekran.fetch(work=rabota, done=gotovo, fail=padna)
+    ekran.fetch(work=rabota, done=gotovo, fail=padna, otvora=True)

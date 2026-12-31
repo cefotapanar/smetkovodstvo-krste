@@ -39,7 +39,7 @@ class LoginDialog(tk.Toplevel):
         self.result: dict | None = None
         self.remember = tk.BooleanVar(value=True)
 
-        self.title("Сметководство КРСТЕ — најава")
+        self.title("Конто КРСТЕ — најава")
         self.resizable(False, False)
         self.protocol("WM_DELETE_WINDOW", self._cancel)
 
@@ -55,7 +55,7 @@ class LoginDialog(tk.Toplevel):
         body = ttk.Frame(self, padding=16)
         body.pack(fill="both", expand=True)
 
-        ttk.Label(body, text="Сметководство КРСТЕ", style="Title.TLabel").grid(
+        ttk.Label(body, text="Конто КРСТЕ", style="Title.TLabel").grid(
             row=0, column=0, columnspan=2, sticky="w")
         ttk.Label(body, text="Најави се со истата е-пошта и лозинка како на веб-от.",
                   style="Small.TLabel").grid(row=1, column=0, columnspan=2, sticky="w",

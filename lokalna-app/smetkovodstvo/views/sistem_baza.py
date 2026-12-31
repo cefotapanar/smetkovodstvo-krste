@@ -70,7 +70,7 @@ class Screen(Screen):  # noqa: F811
         self.fetch(work=lambda: self.api.post(f"system/schema/{sto}", timeout=600), done=po, fail=lambda e: (widgets.error(self.window, getattr(e, "message", str(e)), "База"), self.load()))
 
     def _pochetok(self) -> None:
-        self.fetch(work=lambda: self.api.get("start-over"), done=lambda s: Pochetok(self, s))
+        self.fetch(work=lambda: self.api.get("start-over"), done=lambda s: Pochetok(self, s), otvora=True)
 
     def _sinxir(self) -> None:
         def po(r):

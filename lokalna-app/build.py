@@ -32,7 +32,9 @@ import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-NAME = "SmetkovodstvoKrste"
+NAME = "KontoKrste"
+#: Датотеката на серверот и програмата до 1.10.0 се вика вака — Paketi.php и старите инсталации ја бараат под тоа име.
+STARO = "SmetkovodstvoKrste"
 DIST = HERE / "dist" / NAME
 PAKET = HERE / "paket"
 
@@ -58,19 +60,22 @@ def build() -> None:
     shutil.rmtree(HERE / "build", ignore_errors=True)
     shutil.rmtree(DIST, ignore_errors=True)
     subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
-                    f"{NAME}.spec"], cwd=HERE, check=True)
+                    f"{STARO}.spec"], cwd=HERE, check=True)
 
     # Покрај програмата оди образецот, НЕ config.ini — тој е на секој компјутер
     # свој, и ажурирањето намерно не го пипа.
     shutil.copy2(HERE / "config.ini.example", DIST / "config.ini.example")
+    # Инсталација до 1.10.0 се ажурира само ако во пакетот го најде старото име, и старата кратенка
+    # води кон него. Копијата мора да е од ИСТАТА верзија — затоа оди во секој пакет.
+    shutil.copy2(DIST / f"{NAME}.exe", DIST / f"{STARO}.exe")
     (DIST / "ПРОЧИТАЈ.txt").write_text(
-        f"Сметководство КРСТЕ — локална апликација {VERSION}\r\n"
+        f"Конто КРСТЕ — локална апликација {VERSION}\r\n"
         "\r\n"
         "Прво поставување:\r\n"
         "  1. Отпакувај ја оваа папка каде корисникот смее да запишува\r\n"
-        "     (пр. C:\\SmetkovodstvoKrste). НЕ во Program Files — програмата\r\n"
+        "     (пр. C:\\KontoKrste). НЕ во Program Files — програмата\r\n"
         "     се ажурира сама и таму нема да може.\r\n"
-        "  2. Пушти SmetkovodstvoKrste.exe и најави се со е-пошта и лозинка од веб-от.\r\n"
+        "  2. Пушти KontoKrste.exe и најави се со е-пошта и лозинка од веб-от.\r\n"
         "\r\n"
         "Адресата на серверот е https://smetkovodstvo.krste.mk. Ако треба друга,\r\n"
         "се менува на екранот за најава (или копирај config.ini.example во config.ini).\r\n"
@@ -83,7 +88,7 @@ def build() -> None:
 
 def pack() -> None:
     PAKET.mkdir(exist_ok=True)
-    zip_path = PAKET / f"{NAME}.zip"
+    zip_path = PAKET / f"{STARO}.zip"
     zip_path.unlink(missing_ok=True)
 
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
@@ -113,7 +118,7 @@ def arhiviraj() -> None:
     verzija = json.loads((PAKET / "verzija.json").read_text(encoding="utf-8"))["verzija"]
     cel = PAKET / "arhiva" / verzija
     cel.mkdir(parents=True, exist_ok=True)
-    for f in (f"{NAME}.zip", "verzija.json"):
+    for f in (f"{STARO}.zip", "verzija.json"):
         shutil.copy2(PAKET / f, cel / f)
     print(f"✓ архивирано во {cel.relative_to(HERE)}")
 

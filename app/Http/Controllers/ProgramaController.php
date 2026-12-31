@@ -40,7 +40,7 @@ class ProgramaController extends Controller
         $dir = $p->zhiva();
         abort_unless($dir !== null, 404, 'Програмата уште не е качена.');
 
-        return response()->download($dir.'/'.$p->zip, $p->zip, ['Content-Type' => 'application/zip']);
+        return response()->download($dir.'/'.$p->zip, 'KontoKrste.zip', ['Content-Type' => 'application/zip']);
     }
 
     public function migriraj(Request $request, SchemaStatus $schema): RedirectResponse

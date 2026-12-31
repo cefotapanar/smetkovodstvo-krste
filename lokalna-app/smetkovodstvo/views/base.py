@@ -72,7 +72,7 @@ class Screen(ttk.Frame):
     # ── помагала ────────────────────────────────────────────────────────────
 
     def fetch(self, work: Callable, done: Callable, fail: Callable | None = None,
-              posleden: str | None = None) -> None:
+              posleden: str | None = None, otvora: bool = False) -> None:
         """
         Повик кон серверот во нишка.
 
@@ -85,6 +85,9 @@ class Screen(ttk.Frame):
         редот по кој серверот ќе ги заврши, не по кој се пратени: по „Исчисти“
         целиот лагер (бавен) стигнуваше ПО филтрираниот (брз) и го прегазуваше —
         во полето „polymaker“, во табелата сите 432 реда. Постарите се фрлаат.
+
+        Без `posleden` е дејство: втор клик додека трае не прави ништо, а `otvora=True` е за
+        одговор што отвора прозорец (`widgets.povik`).
         """
         fail = fail or self.window.handle_api_error
         if self.tivko or posleden == "lista":
@@ -102,7 +105,9 @@ class Screen(ttk.Frame):
                 if posledni.get(posleden) == broj:
                     fail_(e)
 
-        widgets.run_in_thread(self, work=work, done=done, fail=fail)
+            widgets.run_in_thread(self, work=work, done=done, fail=fail)
+        else:
+            widgets.povik(self, self.window, work, done, fail, otvora)
 
     def _so_pak(self, fail: Callable, tivko: bool) -> Callable:
         """

@@ -152,7 +152,7 @@ class Dokumenti(Spisok):
         elif z["status"] not in ("new", "checked"):
             self.status("Прокнижена е — прво раскнижи ја." if z["status"] == "posted" else "Фактурата е повлечена или прескокната.")
         else:
-            self.fetch(work=lambda: self.api.get(f"{self.pateka}/{z['id']}"), done=lambda r: Rasporedi(self, r["data"]), fail=self.greska)
+            self.fetch(work=lambda: self.api.get(f"{self.pateka}/{z['id']}"), done=lambda r: Rasporedi(self, r["data"]), fail=self.greska, otvora=True)
 
     def _treba_raspored(self) -> bool:
         z = self.zapis() or {}
