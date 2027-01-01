@@ -2,6 +2,7 @@
 
 namespace App\Moduli;
 
+use App\Exceptions\DocumentLocked;
 use App\Models\AuditLog;
 use App\Models\BankAccount;
 use App\Models\BankStatement;
@@ -121,8 +122,7 @@ final class KrsteIzvodi
     private static function eden(Firm $f, User $u, array $d, string $bajti, ?array $staro = null): int
     {
         $ne = fn (string $t) => ValidationException::withMessages(['file' => $t]);
-        $i = collect((new Mt940Parser)->parse(Banka::tekst($bajti)))->first(fn ($x) => $x['izvod_broj'] === (string) $d['number'] && $x['account'] === ($d['account'] ?? null))
-            ?? throw $ne("Во датотеката го нема изводот {$d['number']} на сметката {$d['account']}.");
+        $i = self::procitaj($bajti, $d) ?? throw $ne("Во датотеката го нема изводот {$d['number']} на сметката {$d['account']}.");
         $ba = BankAccount::where('firm_id', $f->id)->where('number', $i['account'])->first() ?? self::novaSmetka($f, $d, $i)
             ?? throw $ne("Сметката {$i['account']} ја нема во „Банкарски сметки“. Внеси ја (Пари → Банкарски сметки), па пробај пак.");
         if ($i['currency'] && $i['currency'] !== $ba->currency) {
@@ -150,6 +150,49 @@ final class KrsteIzvodi
         BankStatementFile::zachuvaj($s, $bajti, $d['file']['name'] ?? null);
 
         return $s->id;
+    }
+
+    private static function procitaj(string $bajti, array $d): ?array
+    {
+        return collect((new Mt940Parser)->parse(Banka::tekst($bajti)))->first(fn ($x) => $x['izvod_broj'] === (string) $d['number'] && $x['account'] === ($d['account'] ?? null));
+    }
+
+    /**
+     * Видот, ДДВ и бројот на фискалната во Крсте се средуваат и откако изводот е прокнижен (не се во `hash`). Изводот не се
+     * допира — само трошоците, и само на ставките што и понатаму плаќаат ист износ трошоци колку што е прокнижено на обврската.
+     */
+    public static function osveziTrosoci(Firm $f, int $id, array $d): void
+    {
+        $s = BankStatementFile::ima() ? BankStatement::where('firm_id', $f->id)->where('status', 'posted')->with('original', 'rows')->find($id) : null;
+        $u = auth()->user();
+        $i = $s?->original && $u ? self::procitaj($s->original->bajti(), $d) : null;
+        $po = $i ? Banka::poBanka($s, $s->rows->map(fn ($x) => $x->only(Banka::RED))->all()) : null;
+        if ($po === null) {
+            return;
+        }
+        $obvrska = Konta::id($f, 'trosoci', 'obvrska');
+        $knizeno = [];
+        foreach ($s->rows->values() as $n => $x) {
+            if ($po[$n] !== null && $x->account_id === $obvrska) {
+                $knizeno[$po[$n]] = ($knizeno[$po[$n]] ?? 0) + Money::cents($x->amount);
+            }
+        }
+        $stavki = [];
+        $drugi = false;
+        foreach ($i['entries'] as $n => $x) {
+            $l = self::linija($d['lines'] ?? [], $i['entries'], $n);
+            $trosoci = array_sum(array_map(fn ($t) => Money::cents($t['amount'] ?? 0), Trosoci::vo($l)));
+            if (in_array($l['purpose'] ?? null, ['rent', 'regres'], true) || $trosoci === ($knizeno[$n] ?? 0)) {
+                $stavki[$n] = [Banka::red($x), $l];
+            } elseif (isset($knizeno[$n])) {
+                $drugi = true;
+            }
+        }
+        try {
+            Trosoci::odIzvod($f, $u, $s, $stavki, $drugi);
+        } catch (ValidationException|DocumentLocked $e) {
+            report($e);     // освежувањето на сè друго не смее да падне поради еден трошок
+        }
     }
 
     /**

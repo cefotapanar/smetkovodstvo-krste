@@ -43,7 +43,7 @@ final class Izvori
         DB::table($t[0])->where('journal_entry_id', $original->id)->update($set);
         if ($ids) {
             Krste::storniran($ids, $original->source_type === 'statement' ? KrsteIzvodi::VID : null);
-            $original->source_type === 'statement' && Trosoci::poStorno($ids, $user);
+            $original->source_type === 'statement' ? Trosoci::poStorno($ids, $user) : Trosoci::poRasknizen($ids, $user);
         }
     }
 

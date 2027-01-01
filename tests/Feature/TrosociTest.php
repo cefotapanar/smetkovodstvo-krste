@@ -32,6 +32,8 @@ class TrosociTest extends TestCase
 
     private array $fakturi = [];
 
+    private bool $stalenHash = false;
+
     private const LICE = ['id' => 71, 'name' => 'Закуподавач Проба', 'tax_id' => null, 'country' => 'MK', 'is_person' => true];
 
     protected function setUp(): void
@@ -50,7 +52,7 @@ class TrosociTest extends TestCase
             }
 
             return match (true) {
-                str_ends_with($pat, '/bank-statements') => Http::response(['trial' => true, 'next' => null, 'data' => array_map(fn ($i, $id) => ['id' => $id, 'state' => 'ready', 'hash' => md5(json_encode($i)), 'number' => (string) $id, 'date' => $i['date'],
+                str_ends_with($pat, '/bank-statements') => Http::response(['trial' => true, 'next' => null, 'data' => array_map(fn ($i, $id) => ['id' => $id, 'state' => 'ready', 'hash' => $this->stalenHash ? 'ist' : md5(json_encode($i)), 'number' => (string) $id, 'date' => $i['date'],
                     'account' => '210064531010119', 'currency' => 'MKD', 'opening' => 0, 'closing' => 0, 'file' => ['name' => 'x.txt', 'sha256' => hash('sha256', $this->mt($id)), 'size' => 1],
                     'lines' => array_map(fn ($l, $n) => $l + ['n' => $n, 'in' => $i['rows'][$n][0] === 'C' ? $i['rows'][$n][1] : 0, 'out' => $i['rows'][$n][0] === 'D' ? $i['rows'][$n][1] : 0, 'partner' => null, 'purpose' => null, 'documents' => []], $i['lines'], array_keys($i['lines']))], $this->izvodi, array_keys($this->izvodi))]),
                 str_ends_with($pat, '/customers') => Http::response(['next' => null, 'data' => [self::LICE + ['used' => true, 'city' => 'Скопје']]]),
@@ -284,6 +286,65 @@ class TrosociTest extends TestCase
         $this->api('PUT', "r/settlements/{$dok[1]->id}", $put + ['updated_at' => $this->api('GET', "r/settlements/{$dok[1]->id}")->json('data.updated_at'), 'rows' => [$red('D', '401', 1180), $red('P', '259', 1180)]])->assertOk();
         $this->api('POST', "r/settlements/{$dok[1]->id}/post")->assertOk();
         $this->assertSame([0.0, 0], [$this->saldo('1300'), \App\Moduli\Ddv::polinja($this->f, '2026-К4')['22'] ?? 0]);
+    }
+
+    /** Во Крсте видот, ДДВ и бројот на сметката се средуваат и по книжењето на изводот — `hash` останува ист. */
+    public function test_trosok_dopolnet_vo_krste_po_knizenjeto_na_izvodot(): void
+    {
+        $d = fn (array $x = []) => $x + ['expense_type' => 'materials', 'vat' => 180, 'vat_rate' => 18, 'receipt_number' => null, 'receipt_date' => '2026-11-30'];
+        $this->stalenHash = true;
+        $bez = ['expense_type' => 'materials'];
+        $stavi = function (array $tr): void {
+            $this->izvodi[81] = ['date' => '2026-12-05', 'rows' => array_map(fn ($c) => ['D', $c, 'MBDP: PROBA', 'картичка', '300000000000111'], [1180, 1180, 1180, 500]),
+                'lines' => array_map(fn ($x) => ['purpose' => 'expense', 'documents' => $x], $tr)];
+        };
+        $stavi([[$this->trosok(1, 1180, $d())], [$this->trosok(2, 1180, $bez)], [$this->trosok(3, 1180, $bez)], [$this->trosok(4, 500, $bez)]]);
+        $this->uvezi();
+        $s = BankStatement::sole();
+        $this->assertStringContainsString('ТР-1: нема број', $this->api('POST', 'r/bank-statements/-/post', ['ids' => [$s->id]])->assertJsonPath('posted', 1)->json('message'));
+        $dok = fn (int $id) => Document::where('kind', 'expense')->where('external_id', (string) $id)->first();
+        $this->assertSame(['new', 'posted', 'posted', 'posted'], [$dok(1)->status, $dok(2)->status, $dok(3)->status, $dok(4)->status]);
+        // Контото што тука го избрал човек за непрокнижениот.
+        $dok(1)->rows()->where('side', 'D')->orderBy('row_no')->first()->update(['account_id' => $this->acc($this->f, '449')]);
+
+        // 1 го доби бројот; 2 доби ДДВ; 3 е поделен на две стапки (нов трошок); 4 доби број без ДДВ — за книгите ништо.
+        $stavi([[$this->trosok(1, 1180, $d(['receipt_number' => '0045/1']))], [$this->trosok(2, 1180, $d(['receipt_number' => '7']))],
+            [$this->trosok(31, 590, $d(['vat' => 90, 'receipt_number' => '8'])), $this->trosok(32, 590, $d(['vat' => 53.64, 'vat_rate' => 10, 'receipt_number' => '8']))], [$this->trosok(4, 500, $bez + ['receipt_number' => '9'])]]);
+        foreach ([1, 2] as $_) {        // второто освежување не менува ништо
+            $o = $this->api('POST', 'krste/refresh')->assertOk()->json();
+            $this->assertSame(0, collect($o['kinds'])->firstWhere('key', 'bank_statement')['changed']);
+            $this->assertNull(Trosoci::cheka($dok(1)));
+            $this->assertStringContainsString('ДДВ за одбивка 0,00 → 180,00, сметка број — → 7', Trosoci::cheka($dok(2)));
+            $this->assertStringContainsString('го нема веќе на изводот', Trosoci::cheka($dok(3)));
+            $this->assertStringContainsString('го заменува ТР-3', Trosoci::cheka($dok(31)));
+            $this->assertNull(Trosoci::cheka($dok(4)));
+        }
+        $this->assertSame('posted', $s->fresh()->status);
+        $this->assertSame([2860.0, 1180.0], [$this->saldo('401'), $this->saldo('259')]);
+
+        $this->api('POST', "r/settlements/{$dok(1)->id}/post")->assertOk();
+        $this->assertSame([['449', 1000.0, 0.0, false], ['1300', 180.0, 0.0, false], ['259', 0.0, 1180.0, false]], $this->nalog($dok(1)->entry));
+        // Раскнижен → го зема новото; замeнетиот го нема, па новите може.
+        $this->api('POST', "r/settlements/{$dok(31)->id}/post")->assertStatus(422);
+        foreach ([2, 3] as $n) {
+            $this->api('POST', "journal/{$dok($n)->journal_entry_id}/storno", ['description' => 'x'])->assertSuccessful();
+        }
+        $this->assertNull($dok(3));
+        $this->assertNull(Trosoci::cheka($dok(2)));
+        foreach ([2, 31, 32] as $n) {
+            $this->api('POST', "r/settlements/{$dok($n)->id}/post")->assertOk();
+        }
+        $this->assertSame([0.0, 503.64, 2], [$this->saldo('259'), $this->saldo('1300'), \DB::table('vat_entries')->where('doc_number', '8')->count()]);
+
+        // ДДВ-то тргнато рачно во Крсте: намерно е, без прашања — целиот износ е трошок.
+        $stavi([[$this->trosok(1, 1180, $d(['receipt_number' => '0045/1']))], [$this->trosok(2, 1180, $bez)], [$this->trosok(31, 590, $d(['vat' => 90, 'receipt_number' => '8'])), $this->trosok(32, 590, $d(['vat' => 53.64, 'vat_rate' => 10, 'receipt_number' => '8']))], []]);
+        $this->api('POST', 'krste/refresh')->assertOk();
+        $this->assertStringContainsString('ДДВ за одбивка 180,00 → 0,00', Trosoci::cheka($dok(2)));
+        // 4: ставката е прокнижена на обврска, а во Крсте веќе не плаќа трошок → изводот мора пак да се преземе.
+        $this->assertStringContainsString('врати го изводот во Крсте', Trosoci::cheka($dok(4)));
+        $this->api('POST', "journal/{$dok(2)->journal_entry_id}/storno", ['description' => 'x'])->assertSuccessful();
+        $this->api('POST', "r/settlements/{$dok(2)->id}/post")->assertOk();
+        $this->assertSame([['401', 1180.0, 0.0, false], ['259', 0.0, 1180.0, false]], $this->nalog($dok(2)->entry));
     }
 
     public function test_fiskalna_za_prijaven_period_odi_vo_periodot_na_izvodot(): void

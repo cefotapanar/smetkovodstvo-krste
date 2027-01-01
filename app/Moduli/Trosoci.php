@@ -107,17 +107,19 @@ final class Trosoci
      * Трошоците што ги плаќа изводот → документи. Ист `id` на два извода е ЕДЕН документ; `delovi` памти што рекол секој извод.
      *
      * @param  list<array{0: array, 1: ?array}>  $stavki  ставката од банката и што знае Крсте за неа
+     * @param  bool  $drugi  прокнижен извод, а во Крсте дел од ставките сега плаќаат друго: што недостига, само се обележува
      */
-    public static function odIzvod(Firm $f, User $u, BankStatement $s, array $stavki): void
+    public static function odIzvod(Firm $f, User $u, BankStatement $s, array $stavki, bool $drugi = false): void
     {
         $novi = [];
-        foreach ($stavki as [$r, $l]) {
+        foreach ($stavki as $red => [$r, $l]) {
             foreach (self::vo($l) as $x) {
                 $c = ($r['direction'] === 'out' ? 1 : -1) * Money::cents($x['amount'] ?? 0);
                 $d = $novi[$x['id']] ?? ['purpose' => $l['purpose'] === null ? 'expense' : $l['purpose'], 'neto' => 0, 'danok' => 0, 'partner' => null];
                 $d['x'] = $x + ($d['x'] ?? []);
                 $kaj = $d['purpose'] !== 'expense' && Banka::trezor($r) ? 'danok' : 'neto';
                 $d[$kaj] += $c;
+                $d['redovi'][] = $red;
                 // Закуподавачот е на ставката со нето; кај регресот имињата не одат во книгата.
                 $d['partner'] ??= $d['purpose'] === 'rent' && $kaj === 'neto' ? (int) ($l['partner']['id'] ?? 0) ?: null : null;
                 $d['koj'] ??= $d['purpose'] === 'expense' ? $r['cp_name'] : null;
@@ -127,7 +129,8 @@ final class Trosoci
         $k = 'i'.$s->id;
         foreach (self::na($f, $s->id) as $d) {
             if (! isset($novi[(int) $d->external_id])) {
-                self::trgni($d, $k);
+                // Прокнижениот останува додека човек не го раскнижи; тивко тргнат би се книжел двапати, со новиот што го заменил.
+                $drugi || $d->status === 'posted' ? $d->update(['data' => array_replace_recursive($d->data, ['delovi' => [$k => ['nema' => $drugi ? 'drugo' : 'da']]])]) : self::trgni($d, $k);
             }
         }
         foreach ($novi as $id => $n) {
@@ -140,7 +143,7 @@ final class Trosoci
         $x = $n['x'];
         $d = Document::where('firm_id', $f->id)->where('source', self::IZVOR)->where('kind', 'expense')->where('external_id', (string) $id)->lockForUpdate()->first();
         $data = $d->data ?? ['delovi' => []];
-        $data['delovi'][$k] = ['bruto' => Money::cents($x['gross']), 'danok' => isset($x['tax']) ? Money::cents($x['tax']) : null, 'platen_danok' => $n['danok'], 'neto' => $n['neto']];
+        $data['delovi'][$k] = ['bruto' => Money::cents($x['gross']), 'danok' => isset($x['tax']) ? Money::cents($x['tax']) : null, 'platen_danok' => $n['danok'], 'neto' => $n['neto'], 'redovi' => $n['redovi'] ?? []];
         $partner = $n['partner'] ? Krste::partner($f, $n['partner']) : null;
         $sega = ['purpose' => $n['purpose'], 'vid' => $x['expense_type'] ?? null, 'datum' => substr((string) $x['date'], 0, 10), 'partner' => $partner?->id ?? $data['trosok']['partner'] ?? null,
             'bruto' => Money::cents($x['gross']), 'danok' => self::danok($data['delovi'])];
@@ -149,13 +152,17 @@ final class Trosoci
                 'datum' => substr((string) ($x['receipt_date'] ?? $x['date']), 0, 10), 'prodavac' => mb_substr(implode(' · ', array_filter([$x['seller']['name'] ?? $n['koj'] ?? null, $x['seller']['tax_id'] ?? null])), 0, 250) ?: null];
         }
 
-        if ($d && ($d->status === 'posted' || $d->status === 'ignored' || array_replace($sega, $data['trosok'] ?? []) === $sega || self::nesoglasni($data['delovi']))) {
-            // Прокнижен, прескокнат или ист: само се памети што рекол изводот. Разлика — ја кажува `cheka`.
+        unset($data['novo']);
+        $bese = $data['trosok'] ?? null;
+        if ($d && ($d->status === 'posted' || $d->status === 'ignored' || ($bese && self::isti($bese, $sega)) || self::nesoglasni($data['delovi']))) {
+            // Прокнижен, прескокнат или ист: само се памети што рекол изводот. Разлика — ја кажува `cheka`, а се презема кога ќе се раскнижи.
+            if ($d->status === 'posted' && $bese && ! self::isti(self::zaKnigi($bese), self::zaKnigi($sega))) {
+                $data['novo'] = ['n' => $n, 'k' => $k, 'den' => $izvodDen, 'trosok' => $sega];
+            }
             $d->update(['data' => $data]);
 
             return;
         }
-        $bese = $data['trosok'] ?? null;
         $data['trosok'] = $sega;
         $ime = self::LICE[$n['purpose']][2] ?? (($sega['vid'] === self::DRUGO ? ($x['type'] ?? null) : null) ?: (self::ime($sega['vid']) ?? $x['type'] ?? null)) ?: 'Трошок';
         $rows = self::redovi($f, $sega, $ime);
@@ -166,8 +173,43 @@ final class Trosoci
         // Задоцнет трошок за веќе пријавен период: правото не се губи, се одбива во периодот на изводот.
         $den = $sega['ddv']['datum'] ?? null;
         $den = $den && Ddv::podnesena($f, $den) ? $izvodDen : $den;
+        // Сменет е само бројот или датумот на сметката → ставките, што човек можеби ги средил, остануваат какви што се.
+        $bezRedovi = $d && $bese && self::isti(['datum' => null, 'ddv' => self::odbivka($bese)] + $bese, ['datum' => null, 'ddv' => self::odbivka($sega)] + $sega);
         Dokumenti::save($f, $u, ['tax_date' => $den, 'kind' => 'expense', 'source' => self::IZVOR, 'external_id' => (string) $id, 'number' => $x['number'] ?? null, 'date' => $sega['datum'],
-            'description' => mb_substr($ime.(! empty($n['koj']) ? ' · '.$n['koj'] : ''), 0, 500), 'data' => $data, 'rows' => $rows], $d);
+            'description' => mb_substr($ime.(! empty($n['koj']) ? ' · '.$n['koj'] : ''), 0, 500), 'data' => $data] + ($bezRedovi ? [] : ['rows' => $rows]), $d);
+    }
+
+    /** Иста содржина, без оглед на редоследот на клучевите (базата знае да го смени). */
+    private static function isti(array $a, array $b): bool
+    {
+        $red = function (array $x) use (&$red) {
+            ksort($x);
+
+            return array_map(fn ($v) => is_array($v) ? $red($v) : $v, $x);
+        };
+
+        return json_encode($red($a)) === json_encode($red($b));
+    }
+
+    /** Делот од трошокот што се гледа во налогот или во ДДВ: број на сметка без одбивка не менува ништо. */
+    private static function zaKnigi(array $t): array
+    {
+        return ['ddv' => self::odbivka($t) ? $t['ddv'] : null] + $t;
+    }
+
+    /** Раскнижен трошок: го зема она што Крсте го сменило додека бил прокнижен; што таму го нема, го нема ни тука. */
+    public static function poRasknizen(array $ids, User $u): void
+    {
+        foreach (Document::whereIn('id', $ids)->where('source', self::IZVOR)->where('kind', 'expense')->get() as $d) {
+            foreach ($d->data['delovi'] ?? [] as $k => $x) {
+                if (($x['nema'] ?? null) === 'da') {
+                    self::trgni($d, $k);
+                }
+            }
+            if ($d->exists && $x = $d->data['novo'] ?? null) {
+                self::zapishi(Firm::findOrFail($d->firm_id), $u, (int) $d->external_id, $x['n'], $x['k'], $x['den']);
+            }
+        }
     }
 
     /** Д трошок (бруто) / П обврска што ја затвора изводот. */
@@ -240,8 +282,25 @@ final class Trosoci
         if (self::nesoglasni($d->data['delovi']) || ($knizen && $del->contains(fn ($x) => $x['bruto'] !== $t['bruto']))) {
             return 'износот во Крсте не е ист на сите изводи ('.$del->pluck('bruto')->push($t['bruto'])->unique()->map($pari)->implode(' и ').')';
         }
+        if ($del->contains(fn ($x) => ($x['nema'] ?? null) === 'drugo')) {
+            return 'во Крсте ставката од изводот по книжењето е врзана за друго — врати го изводот во Крсте и преземи го пак';
+        }
         if ($knizen) {
-            return null;
+            $razlika = isset($d->data['novo']) ? self::razlika($t, $d->data['novo']['trosok']) : '';
+
+            return match (true) {
+                $del->contains(fn ($x) => isset($x['nema'])) => 'во Крсте го нема веќе на изводот — раскнижи го',
+                $razlika !== ''                              => "во Крсте е сменето по книжењето: {$razlika} — раскнижи го и прокнижи го пак",
+                default                                      => null,
+            };
+        }
+        // Заменет во Крсте (на пр. сметка поделена на две стапки): додека стариот е во книгите, новиот би бил втор пат ист трошок.
+        foreach ($d->data['delovi'] as $k => $x) {
+            foreach (Document::where('firm_id', $d->firm_id)->where('source', self::IZVOR)->where('kind', 'expense')->where('status', 'posted')->whereNotNull("data->delovi->{$k}->nema")->get() as $star) {
+                if (array_intersect($x['redovi'] ?? [], $star->data['delovi'][$k]['redovi'] ?? [])) {
+                    return "го заменува {$star->number} — прво раскнижи го него";
+                }
+            }
         }
         $plateno = $del->sum('neto') + $del->sum('platen_danok');
         if ($t['purpose'] !== 'expense') {
@@ -265,6 +324,23 @@ final class Trosoci
         }
 
         return $d->rows()->whereNull('account_id')->exists() ? 'избери конто' : null;
+    }
+
+    private static function razlika(array $a, array $b): string
+    {
+        $pari = fn (?int $c) => $c === null ? '—' : number_format($c / 100, 2, ',', '.');
+        $den = fn (?string $d) => $d ? date('d.m.Y', strtotime($d)) : '—';
+        [$x, $y] = [self::zaKnigi($a)['ddv'], self::zaKnigi($b)['ddv']];
+        $o = [];
+        foreach (['вид' => [self::ime($a['vid']) ?? '—', self::ime($b['vid']) ?? '—'], 'износ' => [$pari($a['bruto']), $pari($b['bruto'])], 'датум' => [$den($a['datum']), $den($b['datum'])],
+            'данок' => [$pari($a['danok']), $pari($b['danok'])], 'ДДВ за одбивка' => [$pari($x['iznos'] ?? 0), $pari($y['iznos'] ?? 0)], 'сметка број' => [$x['broj'] ?? '—', $y['broj'] ?? '—'],
+            'датум на сметката' => [$den($x['datum'] ?? null), $den($y['datum'] ?? null)]] as $sto => [$p, $q]) {
+            if ($p !== $q) {
+                $o[] = "{$sto} {$p} → {$q}";
+            }
+        }
+
+        return $o ? implode(', ', $o) : 'податоците';
     }
 
     /** @return Collection<int, Document> трошоците што ги плаќа овој извод */

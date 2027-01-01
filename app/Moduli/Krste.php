@@ -371,6 +371,7 @@ final class Krste
         $izvod = $vid === KrsteIzvodi::VID;
         $knizeni = $dok || $izvod ? self::nashi($f, $vid)->when($dok, fn ($q) => $q->where('source', 'erp'))->where('status', 'posted')->pluck('id')->flip() : collect();
         $chekaat = $izvod ? KrsteIzvodi::nedovrsheni($f)->flip() : collect();
+        $osvezi = [];
         foreach ($zapisi as $id => $r) {
             $brava = $dok && ($r['state'] ?? '') === 'booked';
             $koristen = $dok || $izvod || ($r['used'] ?? false);
@@ -390,6 +391,9 @@ final class Krste
             if ($izvod && $e->local_id !== null && $e->imported_hash !== $h) {
                 $samoKlient = KrsteIzvodi::neMenuva($e->imported_data, $r, $knizeni->has($e->local_id), $chekaat->has($e->local_id));
             }
+            if ($izvod && $samoKlient && $knizeni->has($e->local_id)) {
+                $osvezi[$e->local_id] = $r;
+            }
             if ($samoKlient || $e->hash !== $h || $e->gone || ($koristen && ! $e->offered)) {
                 $e->update(['data' => $r, 'hash' => $h, 'label' => $ime, 'gone' => false, 'offered' => $e->offered || $koristen]
                     + ($samoKlient ? ['imported_hash' => $h, 'imported_data' => $r] : []));
@@ -401,6 +405,9 @@ final class Krste
         $nema = $ima->reject(fn ($e) => isset($zapisi[$e->external_id]) || $e->gone)->pluck('id');
         foreach ($nema->chunk(500) as $d) {
             ErpRecord::whereIn('id', $d)->update(['gone' => true]);
+        }
+        foreach ($osvezi as $id => $r) {
+            KrsteIzvodi::osveziTrosoci($f, $id, $r);
         }
     }
 
