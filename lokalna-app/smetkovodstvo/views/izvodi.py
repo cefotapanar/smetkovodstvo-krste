@@ -58,11 +58,17 @@ class Screen(Spisok):
 
     def sodrzina(self, d):
         return {"naslov": f"{self.ime_zapis(d)} · {d['bank_account']}", "opis": " · ".join(x for x in (f"налог {d['entry']['label']}" if d.get("entry") else "", f"износите се во {d['currency']}, курс {fmt_kurs(d['rate'])} — {d['rate_note']}" if d.get("rate_note") else "",
-                                                                                    "✓ оригинал од банката" if d.get("original") else "") if x), "status": d["status_label"],
+                                                                                    "✓ оригинал од банката" if d.get("original") else "", self._trosoci(d)) if x), "status": d["status_label"],
                 "redovi": [{"iznos": iznos(r["amount"]) if r["direction"] == "in" else "", "out": iznos(r["amount"]) if r["direction"] == "out" else "", "strana": r.get("cp_name") or "", "opis": r.get("purpose") or "",
                             "code": r.get("code") or "", "konto": konto_t(r.get("account")) or "⚠ нераспределена", "partner": (r.get("partner") or {}).get("name", ""), "doc": r.get("doc_number") or "",
                             "_tags": () if r.get("account_id") else ("bad_row",)} for r in d["rows"]],
                 "zbir": [("Почетна", den(d["opening"])), ("Прилив", den(d["in"])), ("Одлив", den(d["out"])), ("КРАЈНА", den(d["closing"]))]}
+
+    @staticmethod
+    def _trosoci(d) -> str:
+        """Трошоците што ги плаќа изводот: свој налог, со денот кога настанале."""
+        t = d.get("expenses") or []
+        return "трошоци: " + ", ".join(f"{x['number']} ✓" if x["status"] == "posted" and not x.get("note") else f"{x['number']} ⚠ {x['note']}" if x.get("note") else x["number"] or "—" for x in t) if t else ""
 
     def kopcinja_vnes(self):
         return [("⬇ Увези…", self.uvezi, "Една или повеќе датотеки MT940 од е-банкарство. Веќе увезен извод се прескокнува.")]

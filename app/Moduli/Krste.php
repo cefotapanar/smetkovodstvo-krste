@@ -707,6 +707,7 @@ final class Krste
                 throw new DocumentLocked('Документот штотуку е прокнижен — пробај пак.');
             }
             // Изводот се чита одново од оригиналот, а бројот му е единствен по сметка — затоа не останува „повлечен“.
+            $izvod && Trosoci::bezIzvod($d);
             $izvod ? $d->delete() : $d->update(['status' => 'withdrawn']);
             $e->update(['local_id' => null, 'imported_hash' => null, 'imported_data' => null, 'imported_at' => null, 'skipped_at' => null] + (self::imaPogled() ? ['reversed' => false] : []));
         });

@@ -168,6 +168,9 @@ final class Dokumenti
                 throw new DocumentLocked('Документот е повлечен или игнориран — не се книжи.');
             }
             Krste::potvrdi($d);
+            if ($z = Trosoci::cheka($d)) {
+                throw ValidationException::withMessages(['rows' => 'Трошокот чека: '.$z.'.']);
+            }
             $k = Kontiranje::za($d);
             if ($k['lines'] === []) {
                 throw ValidationException::withMessages(['rows' => 'Документот нема износи за книжење.']);

@@ -12,6 +12,7 @@ use App\Moduli\Kontiranje;
 use App\Moduli\Krste;
 use App\Moduli\Kursevi;
 use App\Moduli\Raspored;
+use App\Moduli\Trosoci;
 use App\Moduli\Vidovi;
 use App\Support\Money;
 use App\Support\Transliterator;
@@ -128,6 +129,9 @@ class Dokument extends Resurs
             throw \Illuminate\Validation\ValidationException::withMessages(['number' => "Документ со број {$d->number} веќе постои (".date('d.m.Y', strtotime(self::d($d->date))).'). Провери да не е двоен внес.']);
         }
         unset($data['allow_duplicate']);
+        if ($m?->source === Trosoci::IZVOR) {
+            $data['kind'] = $m->kind;       // по видот и бројот од Крсте се наоѓа кога ќе дојде следниот извод
+        }
         $stapki = TaxCode::pluck('rate', 'id');
         foreach ($data['rows'] as &$red) {
             // ДДВ-то не е пратено → по стапката на шифрата; пратено (заокружено на фактурата) се почитува.
@@ -148,7 +152,7 @@ class Dokument extends Resurs
             'partner' => self::partner($m->partner) ?? ($m->partner_data ? ['id' => null] + $m->partner_data : null),
             'currency' => $m->currency, 'rate' => (float) $m->rate, 'total' => (float) $m->total, 'description' => $m->description,
             'status' => $m->status, 'status_label' => self::SOSTOJBI[$m->status] ?? $m->status, 'entry' => self::nalog($m),
-            'erp_note' => $m->source === 'erp' ? Krste::zabeleshka($m) : null,
+            'erp_note' => $m->source === 'erp' ? Krste::zabeleshka($m) : ($m->status === 'ignored' ? null : Trosoci::cheka($m)),
             // Колку ставки чекаат „🏷 Распореди“
             'unset' => $m->source === 'erp' ? (int) ($m->unset_count ?? $m->rows()->where('code', Raspored::NEMA)->count()) : 0,
             'foreign' => ! in_array($m->partner?->country, ['MK', null, ''], true),
@@ -277,6 +281,9 @@ class Dokument extends Resurs
     {
         if ($m->source === 'erp') {
             throw new \App\Exceptions\DocumentLocked('Документ од ЕРП-от не се брише — се игнорира или се повлекува во ЕРП-от.');
+        }
+        if ($m->source === Trosoci::IZVOR) {
+            throw new \App\Exceptions\DocumentLocked('Трошокот е од извод и се брише само со него. Контото може да го смениш.');
         }
         $m->delete();
     }

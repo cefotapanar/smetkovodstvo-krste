@@ -53,7 +53,7 @@ MENU: list[tuple[str, list[Item]]] = [
         I("Излезни фактури", "fakturi", "invoices", "dokumenti:Izlezni", "Фактури, авансни, книжни одобренија.", "🧾"),
         I("Влезни фактури", "vlezni", "invoices", "dokumenti:Vlezni", "Стока, трошоци, царина (ЕЦД).", "📑"),
         I("Материјално", "materijalno", "stock_docs", "dokumenti:Materijalno", "Калкулации, ПЛТ, нивелации, пазар, попис.", "📦"),
-        I("Компензации и пресметки", "presmetki", "settlements", "dokumenti:Presmetki", "Компензација, цесија, камата, отпис.", "🔁"),
+        I("Трошоци и пресметки", "presmetki", "settlements", "dokumenti:Presmetki", "Трошоци без фактура од изводите, компензација, цесија, камата, отпис.", "🔁"),
     ]),
     ("Пари", [
         I("Изводи", "izvodi", "bank", "izvodi", "Увоз MT940, распределба, книжење.", "🏦"),

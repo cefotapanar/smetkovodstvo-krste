@@ -3,6 +3,7 @@
 namespace App\Moduli;
 
 use App\Models\JournalEntry;
+use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -26,7 +27,7 @@ final class Izvori
         'filing'       => ['filings', 'Пријава', 'storno'],
     ];
 
-    public static function afterStorno(JournalEntry $original): void
+    public static function afterStorno(JournalEntry $original, User $user): void
     {
         $t = self::TABELI[$original->source_type] ?? null;
         if ($t === null) {
@@ -42,6 +43,7 @@ final class Izvori
         DB::table($t[0])->where('journal_entry_id', $original->id)->update($set);
         if ($ids) {
             Krste::storniran($ids, $original->source_type === 'statement' ? KrsteIzvodi::VID : null);
+            $original->source_type === 'statement' && Trosoci::poStorno($ids, $user);
         }
     }
 

@@ -12,11 +12,13 @@ use App\Moduli\Knizi;
 use App\Moduli\Krste;
 use App\Moduli\KrsteIzvodi;
 use App\Moduli\Kursevi;
+use App\Moduli\Trosoci;
 use App\Support\Money;
 use App\Support\Transliterator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -82,7 +84,10 @@ class Izvod extends Resurs
     public function delete(Model $m): void
     {
         Krste::izbrishan($this->firm(), KrsteIzvodi::VID, $m->id);
-        $m->delete();
+        DB::transaction(function () use ($m) {
+            Trosoci::bezIzvod($m);
+            $m->delete();
+        });
     }
 
     public function row(Model $m): array
@@ -103,6 +108,7 @@ class Izvod extends Resurs
         $m->load(['rows.account', 'rows.partner', 'rows.costCenter']);
 
         return $this->row($m) + ['rate_note' => $m->bankAccount->currency === 'MKD' ? null : Kursevi::opis($m->bankAccount->currency, (float) $m->rate, substr((string) $m->date, 0, 10)),
+            'expenses' => Trosoci::na($m->firm_id, $m->id)->map(fn ($d) => ['id' => $d->id, 'number' => $d->number, 'description' => $d->description, 'total' => (float) $d->total, 'status' => $d->status, 'note' => Trosoci::cheka($d)])->all(),
             'original' => BankStatementFile::ima() ? ($m->original ? ['name' => $m->original->name] : null) : null, 'rows' => $m->rows->map(fn ($x) => [
             'direction' => $x->direction, 'amount' => (float) $x->amount, 'account_id' => $x->account_id, 'account' => self::konto($x->account),
             'partner_id' => $x->partner_id, 'partner' => self::partner($x->partner), 'cost_center_id' => $x->cost_center_id, 'cost_center' => $x->costCenter?->name,
@@ -146,7 +152,7 @@ class Izvod extends Resurs
         $greshki = $site->filter(fn ($s) => isset($o['greshki'][$s->id]))->map(fn ($s) => ['id' => $s->id, 'label' => $this->name($s),
             'message' => ($e = $o['greshki'][$s->id]) instanceof ValidationException ? $e->validator->errors()->first() : $e->getMessage()])->values()->all();
 
-        return ['message' => "Прокнижени: {$ok}".($greshki ? ', непрокнижени: '.count($greshki) : '').'.', 'posted' => $ok, 'errors' => $greshki];
+        return ['message' => "Прокнижени: {$ok}".($greshki ? ', непрокнижени: '.count($greshki) : '').'.'.($o['cheka'] ? ' Трошоци што чекаат ('.count($o['cheka']).'): '.implode('; ', array_slice($o['cheka'], 0, 5)).'.' : ''), 'posted' => $ok, 'errors' => $greshki];
     }
 
     public function allImport(Request $r): array

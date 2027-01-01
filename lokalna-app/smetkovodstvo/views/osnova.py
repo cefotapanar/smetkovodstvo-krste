@@ -305,7 +305,11 @@ class Spisok(ListScreen):
 
     def _proknizen(self, r) -> None:
         n = (((r or {}).get("data") or {}).get("entry") or {}).get("label")
+        # Изводот е прокнижен, а трошок платен од него знае да чека конто или данок — да не мине незабележано.
+        cheka = [f"• {x['number'] or 'Трошок'}: {x['note']}" for x in ((r or {}).get("data") or {}).get("expenses") or [] if x.get("note")]
         self._po_zapis({**(r or {}), "message": f"Прокнижено — налог {n}." if n else "Прокнижено."})
+        if cheka:
+            widgets.info(self.window, "Изводот е прокнижен. Овие трошоци чекаат:\n\n" + "\n".join(cheka[:15]) + "\n\nСе средуваат во Документи → Трошоци и пресметки.", "Трошоци")
 
     def proknizi_site(self) -> None:
         idja = [z["id"] for z in self._site.values() if z.get("status") in ("new", "checked")]

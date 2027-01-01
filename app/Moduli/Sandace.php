@@ -50,6 +50,9 @@ final class Sandace
             $rows = array_map(fn ($r, $i) => self::red($firm, $r, $i + 1), array_values($d['rows']), array_keys(array_values($d['rows'])));
             if ($d['kind'] === 'purchase_invoice') {
                 $rows = Raspored::dopolni($firm->id, $partner?->id, $star, $rows);
+                // Со кој вид дошла ставката: по нов вид од Крсте важи тој, инаку останува што човекот средил тука.
+                $vidovi = array_filter(collect($rows)->mapWithKeys(fn ($r) => [Raspored::norm($r['description'] ?? '') => $r['expense_type'] ?? null])->all());
+                $vidovi && $d['data'] = ['expense_types' => $vidovi] + ($d['data'] ?? []);
             }
 
             $doc = Dokumenti::save($firm, $user, [
@@ -89,7 +92,7 @@ final class Sandace
 
     private static function red(Firm $firm, array $r, int $no): array
     {
-        $out = array_intersect_key($r, array_flip(['code', 'description', 'stock', 'side', 'base', 'vat', 'cost', 'shelf', 'shelf_vat']));
+        $out = array_intersect_key($r, array_flip(['code', 'expense_type', 'description', 'stock', 'side', 'base', 'vat', 'cost', 'shelf', 'shelf_vat']));
         if (! empty($r['tax_code'])) {
             $out['tax_code_id'] = TaxCode::where('code', $r['tax_code'])->value('id') ?? throw ValidationException::withMessages(['rows' => "Ставка {$no}: непозната даночна шифра „{$r['tax_code']}“."]);
         }

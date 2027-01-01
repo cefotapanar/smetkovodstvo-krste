@@ -5,6 +5,8 @@ namespace App\Moduli;
 use App\Exceptions\DocumentLocked;
 use App\Models\Document;
 use App\Models\DocumentRow;
+use App\Models\Firm;
+use App\Models\Partner;
 use App\Models\TaxCode;
 use App\Support\Money;
 use Illuminate\Support\Collection;
@@ -40,8 +42,20 @@ final class Raspored
         if (! $treba) {
             return $rows;
         }
-        $minati = self::minati($firma, $partnerId, $star);
         $shifri = TaxCode::all()->keyBy('id');
+        // Видот што го избрале во Крсте е пред историјата — освен ако човекот тука, за истиот вид, веќе одлучил поинаку.
+        if ($soVid = array_filter($treba, fn ($r) => ! empty($r['expense_type']))) {
+            [$f, $p] = [Firm::findOrFail($firma), $partnerId ? Partner::find($partnerId) : null];
+            $bilo = $star->data['expense_types'] ?? [];
+            foreach ($soVid as $i => $r) {
+                $isto = ($bilo[self::norm($r['description'] ?? '')] ?? null) === $r['expense_type'];
+                if (! $isto && ($x = Trosoci::stavka($f, $p, $r, $shifri))) {
+                    $rows[$i] = $x;
+                    unset($treba[$i]);
+                }
+            }
+        }
+        $minati = self::minati($firma, $partnerId, $star);
         foreach ($treba as $i => $r) {
             $soDdv = Money::cents($r['vat'] ?? 0) !== 0;
             $isti = $minati->filter(fn ($x) => self::soDdv($x) === $soDdv);
@@ -49,7 +63,7 @@ final class Raspored
                 // Добавувач од кого СÈ досега било исто (сметководство, филаменти): и новиот опис е тоа.
                 ?? ($isti->map(fn ($x) => implode('|', $x->only(self::POLINJA)))->unique()->count() === 1 ? $isti->first() : null);
             if ($kako === null) {
-                $rows[$i]['code'] = self::NEMA;
+                $rows[$i] = (empty($r['expense_type']) ? null : Trosoci::stavka($f, $p, $r, $shifri)) ?? ['code' => self::NEMA] + $r;
 
                 continue;
             }
@@ -88,12 +102,12 @@ final class Raspored
     }
 
     /** „Mobile500 12/2026“ и „Mobile500 01/2027“ се истата ставка. */
-    private static function norm(?string $t): string
+    public static function norm(?string $t): string
     {
         return trim(preg_replace('/[^\p{L}]+/u', ' ', mb_strtolower((string) $t)));
     }
 
-    private static function obratno(mixed $osnova, TaxCode $t): string
+    public static function obratno(mixed $osnova, TaxCode $t): string
     {
         return Money::db((int) round(Money::cents($osnova) * (float) $t->rate / 100));
     }

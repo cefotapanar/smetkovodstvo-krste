@@ -410,7 +410,7 @@ class Materijalno(Dokumenti):
 
 
 class Presmetki(Dokumenti):
-    naslov, resurs, dozvola, grupa = "Компензации и пресметки", "settlements", "settlements", "presmetki"
+    naslov, resurs, dozvola, grupa = "Трошоци и пресметки", "settlements", "settlements", "presmetki"
 
 
 class Sandace(Dokumenti):

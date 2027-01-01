@@ -14,7 +14,7 @@ final class Vidovi
         'prodazba' => ['Излезни фактури', 'invoices'],
         'nabavka'  => ['Влезни фактури', 'invoices'],
         'zaliha'   => ['Материјално', 'stock_docs'],
-        'presmetki' => ['Компензации и пресметки', 'settlements'],
+        'presmetki' => ['Трошоци и пресметки', 'settlements'],
     ];
 
     public const SITE = [
@@ -38,6 +38,7 @@ final class Vidovi
         'debt_takeover'   => ['Преземање на долг', 'presmetki', 'КП', ['free']],
         'interest'        => ['Камата', 'presmetki', 'КР', ['free']],
         'write_off'       => ['Отпис на побарување или обврска', 'presmetki', 'КП', ['free']],
+        'expense'         => ['Трошок без фактура', 'presmetki', 'РН', ['free']],
         'free'            => ['Друга пресметка', 'presmetki', 'КП', ['free']],
     ];
 

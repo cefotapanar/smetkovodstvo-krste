@@ -128,10 +128,12 @@ final class KrsteIzvodi
         if ($i['currency'] && $i['currency'] !== $ba->currency) {
             throw $ne("Изводот е во {$i['currency']}, а сметката „{$ba->name}“ е внесена во {$ba->currency}.");
         }
-        $redovi = [];
+        $redovi = $stavki = [];
         foreach ($i['entries'] as $n => $x) {
             $r = Banka::red($x);
-            $redovi[$n] = [$r, self::rasporedi($f, $ba, $r, self::linija($d['lines'] ?? [], $i['entries'], $n), (string) $i['date'])];
+            $l = self::linija($d['lines'] ?? [], $i['entries'], $n);
+            $stavki[$n] = [$r, $l];
+            $redovi[$n] = [$r, self::rasporedi($f, $ba, $r, $l, (string) $i['date'])];
         }
 
         $s = BankStatement::where('bank_account_id', $ba->id)->where('year', (int) substr((string) $i['date'], 0, 4))->where('number', $i['izvod_broj'])->lockForUpdate()->first();
@@ -144,6 +146,7 @@ final class KrsteIzvodi
             }
             $s->status === 'new' && self::dopolni($f, $u, $s, $redovi, self::smeneti($staro, $d, $i['entries']));
         }
+        Trosoci::odIzvod($f, $u, $s, $stavki);
         BankStatementFile::zachuvaj($s, $bajti, $d['file']['name'] ?? null);
 
         return $s->id;
@@ -170,7 +173,11 @@ final class KrsteIzvodi
     private static function kluch(?array $l): string
     {
         return json_encode([$l['partner']['id'] ?? null, $l['purpose'] ?? null, Money::cents($l['fee'] ?? 0),
-            array_map(fn ($d) => [$d['kind'], $d['number'] ?? null, Money::cents($d['amount'] ?? 0)], $l['documents'] ?? [])], JSON_UNESCAPED_UNICODE);
+            array_map(fn ($d) => [$d['kind'], $d['number'] ?? null, Money::cents($d['amount'] ?? 0),
+                // Трошокот се книжи од изводот, па и видот, датумот и целиот износ се дел од него.
+                ...($d['kind'] === 'expense' && isset($d['gross']) ? [$d['expense_type'] ?? null, $d['date'] ?? null, Money::cents($d['gross']), isset($d['tax']) ? Money::cents($d['tax']) : null,
+                    ...(isset($d['vat']) ? [Money::cents($d['vat']), $d['vat_rate'] ?? null, $d['receipt_number'] ?? null, $d['receipt_date'] ?? null, $d['seller'] ?? null] : [])] : [])],
+                $l['documents'] ?? [])], JSON_UNESCAPED_UNICODE);
     }
 
     /**
@@ -304,10 +311,28 @@ final class KrsteIzvodi
             return $o;
         }
 
+        $lice = self::lice($f, $r, $l, $partner?->id);
+        if ($lice !== null) {
+            return [$lice + $r];
+        }
+
+        $trosoci = Trosoci::vo($l);
         $fakturi = array_filter($l['documents'] ?? [], fn ($d) => in_array($d['kind'], ['sales_invoice', 'purchase_invoice'], true) && Money::cents($d['amount'] ?? 0) > 0);
+        $o = [];
+        $ost = Money::cents($r['amount']);
+        foreach ($trosoci as $d) {
+            // Изводот само го плаќа трошокот; самиот трошок е свој налог (`Trosoci`).
+            $c = min($ost, Money::cents($d['amount'] ?? 0));
+            if ($c > 0) {
+                $o[] = ['amount' => Money::db($c), 'account_id' => Konta::id($f, 'trosoci', 'obvrska'), 'partner_id' => null, 'doc_number' => trim((string) ($d['number'] ?? '')) ?: null] + $r;
+                $ost -= $c;
+            }
+        }
+        if ($o && ! ($partner && $fakturi)) {
+            return $ost > 0 ? [...$o, ['amount' => Money::db($ost), 'account_id' => null, 'partner_id' => null] + $r] : $o;
+        }
         if ($partner && $fakturi) {
-            $o = [];
-            $ost = Money::cents($r['amount']);
+            $prva = count($o);
             foreach ($fakturi as $d) {
                 $c = min($ost, Money::cents($d['amount']));
                 if ($c > 0) {
@@ -318,17 +343,48 @@ final class KrsteIzvodi
                 }
             }
             if ($ost > 0) {
-                $o[] = ['amount' => Money::db($ost), 'account_id' => $o[0]['account_id'], 'partner_id' => $partner->id] + $r;
+                $o[] = ['amount' => Money::db($ost), 'account_id' => $o[$prva]['account_id'] ?? null, 'partner_id' => $partner->id] + $r;
             }
 
             return $o;
         }
 
+        if (! in_array($l['purpose'] ?? null, [null, 'expense'], true)) {
+            // Вид што тука уште не го знаеме: подобро без конто отколку погодено.
+            return [['account_id' => null, 'partner_id' => null] + $r];
+        }
         $p = Banka::predlog($f, $r, $ba->currency, $datum);
         if ($partner && (! $p['account_id'] || $p['partner_id'])) {
             $p = Banka::zaKlient($f, $partner, $r, $ba->currency);
         }
 
         return [$p + $r];
+    }
+
+    /**
+     * Исплата преку УЈП (плата, кирија, регрес) и прилив што не е од купувач. Null = не е таква ставка.
+     * Кога бројот на налогот во описот го побива видот од Крсте, ставката останува без конто: бројот го пишува УЈП, видот — човек.
+     */
+    private static function lice(Firm $f, array $r, ?array $l, ?int $partner): ?array
+    {
+        $vid = $l['purpose'] ?? null;
+        if (! in_array($vid, ['payroll', 'rent', 'regres', 'other_income'], true)) {
+            return null;
+        }
+        $tekst = ($r['purpose'] ?? '').' '.($r['cp_name'] ?? '').' '.($r['reference'] ?? '');
+        $eLice = (bool) preg_match('/(?<!\d)910970\d{6}(?!\d)/', $tekst);                            // 910970 + ДДММГГ
+        $ePlata = (bool) preg_match('/(?<!\d)910(?:20\d{2})(?:0[1-9]|1[0-2])(?!\d)/', $tekst);        // 910 + ГГГГММ
+        $trezor = Banka::trezor($r);
+        [$konto, $p] = match (true) {
+            $vid === 'other_income' || ($vid === 'payroll' ? $eLice : $ePlata) => [null, null],
+            $vid === 'payroll' => [Konta::id($f, 'plata', Banka::plataOdKrste($r)), null],
+            $trezor            => [Konta::id($f, 'banka', 'danok_lice'), null],
+            $vid === 'regres'  => [Konta::id($f, 'banka', 'regres'), null],
+            // Кирија без закуподавач не се знае кому му се должела.
+            default            => [$partner ? Konta::id($f, 'banka', 'kirija') : null, $partner],
+        };
+        $broj = collect(Trosoci::vo($l))->pluck('number')->filter()->unique();
+
+        return ['account_id' => $konto, 'partner_id' => $p, 'doc_number' => $broj->count() === 1 ? $broj->first() : null];
     }
 }

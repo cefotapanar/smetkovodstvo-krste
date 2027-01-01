@@ -323,6 +323,7 @@ final class Kontiranje
             $this->lines[$i]['description'] = $r->description ?: $this->d->description;
             $this->lines[$i]['match_line_id'] = $r->match_line_id;
         }
+        $this->vat = Trosoci::ddvZapis($this->d);
     }
 
     // ── Заедничко ───────────────────────────────────────────────────────────

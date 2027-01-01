@@ -133,7 +133,7 @@ class PomosController extends ApiController
         if ($sme('journal')) {
             $rabota('Нацрт-налози', JournalEntry::ofFirm()->where('status', 'draft')->count(), 'nalozi');
         }
-        foreach (['invoices' => ['Фактури за книжење', ['prodazba', 'nabavka'], 'fakturi'], 'stock_docs' => ['Материјални документи за книжење', ['zaliha'], 'materijalno']] as $k => [$l, $g, $e]) {
+        foreach (['invoices' => ['Фактури за книжење', ['prodazba', 'nabavka'], 'fakturi'], 'stock_docs' => ['Материјални документи за книжење', ['zaliha'], 'materijalno'], 'settlements' => ['Трошоци и пресметки за книжење', ['presmetki'], 'presmetki']] as $k => [$l, $g, $e]) {
             if ($sme($k)) {
                 $rabota($l, Document::ofFirm()->where('source', '!=', 'erp')->whereIn('status', ['new', 'checked'])->whereIn('kind', array_merge(...array_map(\App\Moduli\Vidovi::vo(...), $g)))->count(), $e);
             }

@@ -66,7 +66,7 @@ final class Banka
                 foreach ($rows as $r) {
                     $r['amount'] = Money::db(Money::cents($r['amount']));
                     $s->rows()->create(['line_no' => ++$no] + array_intersect_key($r, array_flip(self::RED)));
-                    self::nauci($firm, $r['partner_id'] ?? null, $r['cp_account'] ?? null);
+                    self::nauci($firm, $r['partner_id'] ?? null, $r['cp_account'] ?? null, $r['cp_name'] ?? null);
                 }
                 $s->unsetRelation('rows');
             }
@@ -75,12 +75,24 @@ final class Banka
         });
     }
 
-    private static function nauci(Firm $firm, ?int $partner, ?string $smetka): void
+    private static function nauci(Firm $firm, ?int $partner, ?string $smetka, ?string $ime): void
     {
         $smetka = Smetka::domashna($smetka);
-        if ($partner && strlen($smetka) >= 10 && $smetka !== self::TREZOR) {
+        if ($partner && strlen($smetka) >= 10 && $smetka !== self::TREZOR && ! self::bankata($firm, $ime, $smetka)) {
             PartnerAccount::firstOrCreate(['firm_id' => $firm->id, 'number' => $smetka], ['partner_id' => $partner]);
         }
+    }
+
+    public static function trezor(array $r): bool
+    {
+        return Smetka::domashna($r['cp_account'] ?? '') === self::TREZOR;
+    }
+
+    /** Банката каде што ни е сметката: од нејзините сметки одат провизија, пазар, картички, налози на шалтер — никогаш „клиент по сметка“. */
+    private static function bankata(Firm $firm, ?string $ime, ?string $smetka): bool
+    {
+        return preg_match('/БАНКА|(^|[^\p{L}])(НЛБ|NLB|BANK)/u', mb_strtoupper((string) $ime))
+            && BankAccount::where('firm_id', $firm->id)->where('number', 'like', substr(Smetka::domashna($smetka), 0, 3).'%')->exists();
     }
 
     /** Бајти од банката → текст: UTF-8, а знае да дојде и Windows-1251. */
@@ -183,6 +195,10 @@ final class Banka
             return ['account_id' => Konta::id($firm, 'plata', $slot), 'partner_id' => null];
         }
 
+        if (self::bankata($firm, $r['cp_name'] ?? null, $r['cp_account'] ?? null)) {
+            return ['account_id' => null, 'partner_id' => null];
+        }
+
         $p = PartnerAccount::where('firm_id', $firm->id)->where('number', Smetka::domashna($r['cp_account'] ?? ''))->value('partner_id')
             ?? self::poIme($firm, $r['cp_name'] ?? null);
         if (! $p) {
@@ -196,6 +212,14 @@ final class Banka
         }
 
         return self::zaKlient($firm, Partner::findOrFail($p), $r, $valuta);
+    }
+
+    /**
+     * Плата кога Крсте рекло дека е плата (`purpose` payroll): тогаш и „Danok“ е од платата, а секое друго име е вработен.
+     */
+    public static function plataOdKrste(array $r): string
+    {
+        return self::plata(['code' => null] + $r) ?? (str_starts_with(mb_strtolower(trim((string) ($r['cp_name'] ?? ''))), 'danok') ? 'danok' : 'neto');
     }
 
     /**
@@ -392,11 +416,11 @@ final class Banka
      * согласува и го заклучува, па секој во своја трансакција.
      *
      * @param  iterable<BankStatement>  $izvodi
-     * @return array{nalozi: array<int, JournalEntry>, greshki: array<int, ValidationException|DocumentLocked>}
+     * @return array{nalozi: array<int, JournalEntry>, greshki: array<int, ValidationException|DocumentLocked>, cheka: list<string>}  `cheka` = трошоци од прокнижен извод што остануваат непрокнижени
      */
     public static function postSite(iterable $izvodi, User $user): array
     {
-        $nalozi = $greshki = $pagja = [];
+        $nalozi = $greshki = $pagja = $cheka = [];
         foreach ($izvodi as $s) {
             if ($s->status === 'new' && ($x = $s->rows->firstWhere('account_id', null))) {
                 $greshki[$s->id] = ValidationException::withMessages(['rows' => "Ставка {$x->line_no}".($x->cp_name ? " ({$x->cp_name})" : '').' нема конто.']);
@@ -412,6 +436,7 @@ final class Banka
                 try {
                     $nalozi[$s->id] = self::knizi($s, $user);
                     unset($pagja[$s->id]);
+                    array_push($cheka, ...Trosoci::proknizi($s, $user));
                 } catch (ValidationException|DocumentLocked $e) {
                     $greshki[$s->id] = $e;
                 }
@@ -420,7 +445,7 @@ final class Banka
             Krste::neSeKnizi($pagja, KrsteIzvodi::VID);
         }
 
-        return ['nalozi' => $nalozi, 'greshki' => $greshki];
+        return ['nalozi' => $nalozi, 'greshki' => $greshki, 'cheka' => $cheka];
     }
 
     private static function knizi(BankStatement $s, User $user): JournalEntry

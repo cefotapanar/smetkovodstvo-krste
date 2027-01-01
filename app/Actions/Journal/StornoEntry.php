@@ -97,7 +97,7 @@ final class StornoEntry
 
                 $posted = $this->post->run($storno, $user, isStorno: true);
                 $this->openItems->afterStorno($original, $posted, $user);
-                \App\Moduli\Izvori::afterStorno($original);
+                \App\Moduli\Izvori::afterStorno($original, $user);
 
                 return $posted;
             }, SaveEntry::ATTEMPTS);
