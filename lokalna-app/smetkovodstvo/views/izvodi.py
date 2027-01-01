@@ -54,13 +54,13 @@ class Screen(Spisok):
 
     def koloni_sodrzina(self):
         return [{"key": "iznos", "text": "Прилив", "width": 110, "anchor": "e"}, {"key": "out", "text": "Одлив", "width": 110, "anchor": "e"}, {"key": "strana", "text": "Страна", "width": 210},
-                {"key": "opis", "text": "Опис", "width": 260}, {"key": "code", "text": "Шифра", "width": 60}, {"key": "konto", "text": "Конто", "width": 230}, {"key": "partner", "text": "Клиент", "width": 180}, {"key": "doc", "text": "Документ", "width": 110}]
+                {"key": "opis", "text": "Опис", "width": 260}, {"key": "code", "text": "Шифра", "width": 60}, {"key": "konto", "text": "Конто", "width": 230}, {"key": "partner", "text": "Клиент", "width": 180}, {"key": "doc", "text": "Документ", "width": 170}]
 
     def sodrzina(self, d):
         return {"naslov": f"{self.ime_zapis(d)} · {d['bank_account']}", "opis": " · ".join(x for x in (f"налог {d['entry']['label']}" if d.get("entry") else "", f"износите се во {d['currency']}, курс {fmt_kurs(d['rate'])} — {d['rate_note']}" if d.get("rate_note") else "",
                                                                                     "✓ оригинал од банката" if d.get("original") else "", self._trosoci(d)) if x), "status": d["status_label"],
                 "redovi": [{"iznos": iznos(r["amount"]) if r["direction"] == "in" else "", "out": iznos(r["amount"]) if r["direction"] == "out" else "", "strana": r.get("cp_name") or "", "opis": r.get("purpose") or "",
-                            "code": r.get("code") or "", "konto": konto_t(r.get("account")) or "⚠ нераспределена", "partner": (r.get("partner") or {}).get("name", ""), "doc": r.get("doc_number") or "",
+                            "code": r.get("code") or "", "konto": konto_t(r.get("account")) or "⚠ нераспределена", "partner": (r.get("partner") or {}).get("name", ""), "doc": " · ".join(x for x in (r.get("doc_number"), f"{den(r['fc_amount'])} {r['currency']}" if r.get("fc_amount") is not None else "") if x),
                             "_tags": () if r.get("account_id") else ("bad_row",)} for r in d["rows"]],
                 "zbir": [("Почетна", den(d["opening"])), ("Прилив", den(d["in"])), ("Одлив", den(d["out"])), ("КРАЈНА", den(d["closing"]))]}
 

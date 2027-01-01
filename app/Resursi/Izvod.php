@@ -78,7 +78,10 @@ class Izvod extends Resurs
 
     public function save(array $data, User $u, ?Model $m): Model
     {
-        $m && $m->status === 'new' && Banka::proveriOriginal($m, $data);
+        if ($m && $m->status === 'new') {
+            Banka::proveriOriginal($m, $data);
+            isset($data['rows']) && $data['rows'] = Banka::soValuta($m, $data['rows']);
+        }
 
         return Banka::save($this->firm(), $u, $data, $m);
     }
@@ -118,6 +121,7 @@ class Izvod extends Resurs
             'partner_id' => $x->partner_id, 'partner' => self::partner($x->partner), 'cost_center_id' => $x->cost_center_id, 'cost_center' => $x->costCenter?->name,
             'doc_number' => $x->doc_number, 'match_line_id' => $x->match_line_id, 'purpose' => $x->purpose, 'code' => $x->code,
             'cp_name' => $x->cp_name, 'cp_account' => $x->cp_account, 'reference' => $x->reference, 'netted' => $x->netted,
+            'currency' => $x->currency, 'fc_amount' => $x->fc_amount === null ? null : (float) $x->fc_amount,
         ])->all()];
     }
 

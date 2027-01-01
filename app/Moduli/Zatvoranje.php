@@ -53,10 +53,19 @@ final class Zatvoranje
         $dodaj('statements', 'Сите изводи се прокнижени', $x === 0, $x ? "$x непрокнижени" : '');
         foreach ($f(BankAccount::query())->where('is_active', true)->get() as $b) {
             $s = BankStatement::where('bank_account_id', $b->id)->where('date', '<=', $do)->orderByDesc('date')->orderByDesc('id')->first();
-            if ($s && $b->currency === 'MKD') {
-                $k = self::saldoNaDen($firm, $b->account_id, $do);
+            if ($s) {
+                $k = self::saldoNaDen($firm, $b->account_id, $do, $b->currency);
                 $i = Money::cents($s->closing);
-                $dodaj('bank_'.$b->id, "Салдото на {$b->name} е како на изводот", $k === $i, $k === $i ? '' : 'Книги '.self::fmt($k).', извод '.self::fmt($i));
+                $dodaj('bank_'.$b->id, "Салдото на {$b->name} е како на изводот", $k === $i, $k === $i ? '' : 'Книги '.self::fmt($k).', извод '.self::fmt($i).($b->currency === 'MKD' ? '' : ' '.$b->currency));
+            }
+        }
+
+        if ($month === 12 && $do <= now()->toDateString()) {
+            try {
+                $r = Naplata::kursniRazliki($firm, $do);
+                $dodaj('fx', 'Девизните салда се по среден курс на 31.12', $r === [], $r ? 'Разлика '.self::fmt(array_sum(array_column($r, 'diff'))).' — „Курсна листа“ → „± Курсни разлики“' : '');
+            } catch (ValidationException $e) {
+                $dodaj('fx', 'Девизните салда се по среден курс на 31.12', false, $e->validator->errors()->first());
             }
         }
 
@@ -94,11 +103,16 @@ final class Zatvoranje
         }, $n);
     }
 
-    private static function saldoNaDen(Firm $firm, int $konto, string $do): int
+    /** Девизно конто: салдото во валутата, не во денари. */
+    private static function saldoNaDen(Firm $firm, int $konto, string $do, string $valuta = 'MKD'): int
     {
         $r = DB::table('journal_lines as l')->join('journal_entries as e', 'e.id', '=', 'l.journal_entry_id')->where('e.firm_id', $firm->id)
             ->where('e.status', 'posted')->where('e.year', (int) substr($do, 0, 4))->where('e.date', '<=', $do)->where('l.account_id', $konto)
-            ->selectRaw('SUM(l.debit) d, SUM(l.credit) c')->first();
+            ->when($valuta !== 'MKD', fn ($q) => $q->where('l.currency', $valuta))
+            ->selectRaw('SUM(l.debit) d, SUM(l.credit) c, SUM(l.fc_amount) fc')->first();
+        if ($valuta !== 'MKD') {
+            return Money::cents($r->fc ?? 0);
+        }
 
         return Money::cents($r->d ?? 0) - Money::cents($r->c ?? 0);
     }

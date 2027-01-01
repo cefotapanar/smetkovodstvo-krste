@@ -74,7 +74,7 @@ class Mt940Parser
                     $st['account'] = Smetka::domashna($val);
                     break;
                 case '28C':
-                    $st['izvod_broj'] = ltrim(trim($val), '0') ?: trim($val);
+                    $st['izvod_broj'] = self::broj($val);
                     break;
                 case '60F':
                 case '60M':
@@ -120,10 +120,23 @@ class Mt940Parser
         return ['dc' => null, 'date' => null, 'currency' => null, 'amount' => null];
     }
 
-    /** :61:2606180618D7635,00NMSC210054582930117//26-3000-04312 */
+    /** „005“ → „5“; на девизната сметка „028/1“ → „28“ (по косата црта е редниот број на страната). */
+    public static function broj(string $v): string
+    {
+        $v = trim($v);
+
+        return ltrim(preg_replace('~/0*1$~', '', $v), '0') ?: $v;
+    }
+
+    /**
+     * :61:2606180618D7635,00NMSC210054582930117//26-3000-04312
+     *
+     * Девизната: :61:261221DR280,00NTRF2026028/978/…//… — по D/C стои уште една буква (трета од валутата: EUR → R,
+     * MKD → D), а пред „//“ е број на налог, не сметка. ⚠ „DR“/„CR“ НЕ се сторна; сторно е „RD“/„RC“.
+     */
     private function parseEntry(string $v): ?array
     {
-        if (! preg_match('/^(\d{6})(\d{4})?([DC]|RC|RD)([\d.,]+)N[A-Z]{3}([^\/]*)\/\/(.*)$/u', trim($v), $m)) {
+        if (! preg_match('/^(\d{6})(\d{4})?(RC|RD|[DC])[A-Z]?([\d.,]+)N[A-Z]{3}(.*?)\/\/(.*)$/u', trim($v), $m)) {
             return null;
         }
         $dc = $m[3];
@@ -133,7 +146,7 @@ class Mt940Parser
             'date' => $this->date6($m[1]),
             'dc' => $isCredit ? 'C' : 'D',
             'amount' => $this->amount($m[4]),
-            'cp_account' => Smetka::domashna($m[5]) ?: null,
+            'cp_account' => str_contains($m[5], '/') ? null : (Smetka::domashna($m[5]) ?: null),
             'bank_ref' => trim($m[6]) ?: null,
             'cp_name' => null,
             'purpose' => null,

@@ -54,7 +54,7 @@ final class KrsteIzvodi
                     $z[] = 'оригиналот од банката го нема — прикачи го во Крсте';
                 }
                 if ($ba === null) {
-                    $z[] = ($d['currency'] ?? '') === 'MKD' ? 'сметката '.$d['account'].' ќе се додаде сама' : 'сметката '.($d['account'] ?? '—').' ја нема во „Банкарски сметки“';
+                    $z[] = 'сметката '.($d['account'] ?? '—').' ќе се додаде сама';
                 } elseif ($poBroj->has("{$ba->id}|".substr((string) $d['date'], 0, 4)."|{$d['number']}")) {
                     $z[] = 'веќе е внесен — се дополнува';
                 }
@@ -133,7 +133,8 @@ final class KrsteIzvodi
             $r = Banka::red($x);
             $l = self::linija($d['lines'] ?? [], $i['entries'], $n);
             $stavki[$n] = [$r, $l];
-            $redovi[$n] = [$r, self::rasporedi($f, $ba, $r, $l, (string) $i['date'])];
+            // Девизната сметка носи и ставки од 0,00 — се бројат, но не се промет.
+            $redovi[$n] = [$r, Money::cents($r['amount']) === 0 ? [] : self::rasporedi($f, $ba, $r, $l, (string) $i['date'])];
         }
 
         $s = BankStatement::where('bank_account_id', $ba->id)->where('year', (int) substr((string) $i['date'], 0, 4))->where('number', $i['izvod_broj'])->lockForUpdate()->first();
@@ -154,7 +155,7 @@ final class KrsteIzvodi
 
     private static function procitaj(string $bajti, array $d): ?array
     {
-        return collect((new Mt940Parser)->parse(Banka::tekst($bajti)))->first(fn ($x) => $x['izvod_broj'] === (string) $d['number'] && $x['account'] === ($d['account'] ?? null));
+        return collect((new Mt940Parser)->parse(Banka::tekst($bajti)))->first(fn ($x) => $x['izvod_broj'] === Mt940Parser::broj((string) $d['number']) && $x['account'] === ($d['account'] ?? null));
     }
 
     /**
@@ -196,17 +197,18 @@ final class KrsteIzvodi
     }
 
     /**
-     * Сметката е сопствена и позната во Крсте, па првиот извод ја додава сам. Само денарска:
-     * кај девизна контото и валутата ги избира човек.
+     * Сметката е сопствена и позната во Крсте, па првиот извод ја додава сам: денарската на 100, девизната на 103.
      */
     private static function novaSmetka(Firm $f, array $d, array $i): ?BankAccount
     {
-        if (($d['currency'] ?? '') !== 'MKD' || ($i['currency'] ?: 'MKD') !== 'MKD' || strlen((string) $i['account']) !== 15) {
+        $valuta = (string) ($d['currency'] ?? '');
+        if (($i['currency'] ?: 'MKD') !== $valuta || ! preg_match('/^[A-Z]{3}$/', $valuta) || ($valuta === 'MKD' && strlen((string) $i['account']) !== 15)) {
             return null;
         }
         $banka = ['200' => 'Стопанска банка', '210' => 'НЛБ Банка', '300' => 'Комерцијална банка'][substr($i['account'], 0, 3)] ?? null;
         $ba = BankAccount::firstOrCreate(['firm_id' => $f->id, 'number' => $i['account']],
-            ['name' => ($banka ?? 'Сметка '.substr($i['account'], 0, 3)).' — денарска', 'bank' => $banka, 'currency' => 'MKD', 'account_id' => Konta::id($f, 'banka', 'smetka')]);
+            $valuta === 'MKD' ? ['name' => ($banka ?? 'Сметка '.substr($i['account'], 0, 3)).' — денарска', 'bank' => $banka, 'currency' => 'MKD', 'account_id' => Konta::id($f, 'banka', 'smetka')]
+                : ['name' => "Девизна сметка {$valuta}", 'currency' => $valuta, 'account_id' => Konta::id($f, 'banka', 'smetka_devizna')]);
         AuditLog::note('додадена од извод', 'bank-accounts', $ba->id, $ba->name.' '.$ba->number);
 
         return $ba;
@@ -216,7 +218,7 @@ final class KrsteIzvodi
     private static function kluch(?array $l): string
     {
         return json_encode([$l['partner']['id'] ?? null, $l['purpose'] ?? null, Money::cents($l['fee'] ?? 0),
-            array_map(fn ($d) => [$d['kind'], $d['number'] ?? null, Money::cents($d['amount'] ?? 0),
+            array_map(fn ($d) => [$d['kind'], $d['number'] ?? null, Money::cents($d['amount'] ?? 0), $d['currency'] ?? null, Money::cents($d['currency_amount'] ?? 0),
                 // Трошокот се книжи од изводот, па и видот, датумот и целиот износ се дел од него.
                 ...($d['kind'] === 'expense' && isset($d['gross']) ? [$d['expense_type'] ?? null, $d['date'] ?? null, Money::cents($d['gross']), isset($d['tax']) ? Money::cents($d['tax']) : null,
                     ...(isset($d['vat']) ? [Money::cents($d['vat']), $d['vat_rate'] ?? null, $d['receipt_number'] ?? null, $d['receipt_date'] ?? null, $d['seller'] ?? null] : [])] : [])],
@@ -336,7 +338,12 @@ final class KrsteIzvodi
             Krste::soKlient($f, $erp);
             $partner = Krste::partner($f, $erp);
         }
-        $slot = ['vat' => 'ddv', 'retail_days' => 'pazar', 'card_payout' => 'karticki', 'bank_fee' => 'provizija'][$l['purpose'] ?? ''] ?? null;
+        $slot = ['vat' => 'ddv', 'retail_days' => 'pazar', 'card_payout' => 'karticki', 'bank_fee' => 'provizija', 'fx_purchase' => 'otkup'][$l['purpose'] ?? ''] ?? null;
+        // Од 2027 девизната сметка се води во двете програми: добавувачот го затвора нејзиниот извод, а откупот само
+        // преминува преку 101. До 2026 неа ја нема, па откупот врзан со фактура е самото плаќање.
+        if ($slot === null && $datum >= '2027-01-01' && empty($l['purpose']) && Devizi::jeOtkup($r)) {
+            $slot = 'otkup';
+        }
         if ($slot) {
             $o = [['account_id' => Konta::id($f, 'banka', $slot), 'partner_id' => null] + $r];
             $fee = Money::cents($l['fee'] ?? 0);
@@ -376,14 +383,23 @@ final class KrsteIzvodi
         }
         if ($partner && $fakturi) {
             $prva = count($o);
+            $deviza = null;
             foreach ($fakturi as $d) {
-                $c = min($ost, Money::cents($d['amount']));
+                $c = min($ost, $cel = Money::cents($d['amount']));
                 if ($c > 0) {
+                    $valuta = $d['currency'] ?? 'MKD';
+                    $fc = $ba->currency === 'MKD' && $valuta !== 'MKD' ? (int) round(Money::cents($d['currency_amount'] ?? 0) * $c / $cel) : 0;
+                    $fc > 0 && $deviza = [count($o), $c];
                     // Поврат на купувач е одлив, но пак по неговото конто.
-                    $o[] = ['amount' => Money::db($c), 'account_id' => Banka::kontoPartner($f, $partner, $d['kind'] === 'sales_invoice' ? 'in' : 'out'), 'partner_id' => $partner->id,
+                    $o[] = ($fc > 0 ? ['currency' => $valuta, 'fc_amount' => Money::db($fc)] : []) + ['amount' => Money::db($c), 'account_id' => Banka::kontoPartner($f, $partner, $d['kind'] === 'sales_invoice' ? 'in' : 'out'), 'partner_id' => $partner->id,
                         'doc_number' => trim((string) $d['number']) ?: null] + $r;
                     $ost -= $c;
                 }
+            }
+            if ($deviza && $ost > 0 && $ost <= $deviza[1] * 0.03) {
+                // Банката наплатила по свој курс: остатокот до нејзиниот износ е дел од плаќањето (курсна разлика), не аванс.
+                $o[$deviza[0]]['amount'] = Money::db($deviza[1] + $ost);
+                $ost = 0;
             }
             if ($ost > 0) {
                 $o[] = ['amount' => Money::db($ost), 'account_id' => $o[$prva]['account_id'] ?? null, 'partner_id' => $partner->id] + $r;

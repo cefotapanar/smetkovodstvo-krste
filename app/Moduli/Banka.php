@@ -27,7 +27,7 @@ final class Banka
     private const TREZOR = '100000000063095';
 
     /** Полињата на една ставка што се запишуваат. */
-    public const RED = ['direction', 'amount', 'account_id', 'partner_id', 'cost_center_id', 'doc_number', 'match_line_id', 'purpose', 'code', 'cp_name', 'cp_account', 'reference', 'netted'];
+    public const RED = ['direction', 'amount', 'account_id', 'partner_id', 'cost_center_id', 'doc_number', 'match_line_id', 'purpose', 'code', 'cp_name', 'cp_account', 'reference', 'netted', 'currency', 'fc_amount'];
 
     public static function save(Firm $firm, User $user, array $data, ?BankStatement $s = null): BankStatement
     {
@@ -102,6 +102,28 @@ final class Banka
     }
 
     /**
+     * Валутата на ставка платена од денарска сметка ја дава Крсте, а програмата не ја праќа назад: при измена се презема од
+     * постојната ставка кон истиот клиент и документ, а поделена — сразмерно.
+     */
+    public static function soValuta(BankStatement $s, array $redovi): array
+    {
+        $stari = $s->rows->filter(fn ($x) => $x->fc_amount !== null)->all();
+        foreach ($redovi as $i => $r) {
+            foreach ($stari as $k => $x) {
+                if ((int) ($r['partner_id'] ?? 0) === (int) $x->partner_id && trim((string) ($r['doc_number'] ?? '')) === (string) $x->doc_number
+                    && $r['direction'] === $x->direction && trim((string) ($r['reference'] ?? '')) === (string) $x->reference) {
+                    $fc = (int) round(Money::cents($x->fc_amount) * Money::cents($r['amount']) / Money::cents($x->amount));
+                    $redovi[$i] = ['currency' => $x->currency, 'fc_amount' => Money::db($fc)] + $r;
+                    unset($stari[$k]);
+                    break;
+                }
+            }
+        }
+
+        return $redovi;
+    }
+
+    /**
      * Која ставка на банката е секој ред (уплата за три фактури е три реда од иста ставка); null = не се тие ставки.
      * Задржаната провизија (`netted`) ја нема на изводот, па и тука е без број.
      *
@@ -112,7 +134,7 @@ final class Banka
         $moi = $s->rows->map(fn ($x) => $x->only(self::RED))->all();
         if (BankStatementFile::ima() && $s->original) {
             $i = (new Mt940Parser)->parse(self::tekst($s->original->bajti()))[0] ?? null;
-            $od = array_map(self::red(...), $i['entries'] ?? []);
+            $od = self::redovi($i['entries'] ?? []);
             // Изменет пред да се заклучи: тогаш мерка е она што стои, инаку не би можел никогаш да се зачува.
             if (self::raspredeli($od, $moi) !== null) {
                 return self::raspredeli($od, $redovi);
@@ -194,6 +216,12 @@ final class Banka
             'code' => $e['code'], 'cp_name' => $e['cp_name'], 'cp_account' => $e['cp_account'], 'reference' => $e['bank_ref']];
     }
 
+    /** Девизната сметка носи и ставки од 0,00 (известување за налог) — не се промет. */
+    private static function redovi(array $entries): array
+    {
+        return array_values(array_filter(array_map(self::red(...), $entries), fn ($r) => Money::cents($r['amount']) !== 0));
+    }
+
     /** @return array{created: list<int>, skipped: list<string>} */
     public static function uvezi(Firm $firm, User $user, string $raw, ?string $ime = null): array
     {
@@ -224,11 +252,7 @@ final class Banka
 
                 continue;
             }
-            $rows = array_map(function ($e) use ($firm, $ba, $i) {
-                $r = self::red($e);
-
-                return self::predlog($firm, $r, $ba->currency, (string) $i['date']) + $r;
-            }, $i['entries']);
+            $rows = array_map(fn ($r) => self::predlog($firm, $r, $ba->currency, (string) $i['date']) + $r, self::redovi($i['entries']));
             $novo = self::save($firm, $user, [
                 'bank_account_id' => $ba->id, 'number' => $i['izvod_broj'], 'date' => $i['date'], 'opening' => $i['opening'] ?? 0,
                 'closing' => $i['closing'] ?? 0, 'rate' => null, 'source' => 'mt940', 'rows' => $rows,
@@ -399,7 +423,7 @@ final class Banka
             }
             $znak = $r->direction === 'in' ? 1 : -1;
             $isti = ($otvoreni["{$r->partner_id}|{$r->account_id}"] ??= app(OpenItems::class)->list($firm, $r->partner_id, $r->account_id))
-                ->filter(fn ($o) => $o['doc_number'] === $r->doc_number && $o['remaining'] * $znak > 0 && ($s->bankAccount->currency === 'MKD' || $o['currency'] === $s->bankAccount->currency));
+                ->filter(fn ($o) => $o['doc_number'] === $r->doc_number && $o['remaining'] * $znak > 0 && (($v = $s->bankAccount->currency === 'MKD' ? $r->currency : $s->bankAccount->currency) === null || $o['currency'] === $v));
             if ($isti->count() === 1) {
                 $r->match_line_id = $isti->first()['line_id'];
             }
@@ -434,7 +458,9 @@ final class Banka
             $znak = $r->direction === 'out' ? 1 : -1;
             $l = ['account_id' => $r->account_id, 'partner_id' => $r->partner_id, 'cost_center_id' => $r->cost_center_id, 'doc_number' => $r->doc_number,
                 'debit' => Money::db($r->direction === 'out' ? $m : 0), 'credit' => Money::db($r->direction === 'in' ? $m : 0),
-                'description' => trim(($r->cp_name && ! $r->partner_id ? $r->cp_name.' · ' : '').$r->purpose) ?: null, 'match_line_id' => $r->match_line_id];
+                'description' => trim(($r->cp_name && ! $r->partner_id ? $r->cp_name.' · ' : '').$r->purpose)
+                    // Девизниот извод нема ни страна ни опис.
+                    ?: ($r->account_id === $otkup ? 'Купопродажба на девизи' : ($r->doc_number ? "Плаќање {$r->doc_number}" : null)), 'match_line_id' => $r->match_line_id];
             if ($r->account_id === $otkup) {
                 // Двете страни на откупот се затвораат точно; разликата до средниот курс е расход/приход.
                 $para = Devizi::drugaStrana($firm, $otkup, $znak, $m, $datum, $zemeni);
@@ -448,20 +474,22 @@ final class Banka
                 continue;
             }
             // Валутата е само на побарувања, обврски и пари: провизија во евра е трошок во денари, не се преценува.
-            if ($valuta !== 'MKD' && in_array($r->account->code[0], ['0', '1', '2'], true)) {
-                $l += ['currency' => $valuta, 'fc_amount' => Money::db($znak * $c)];
+            // Фактура во валута платена со картичка од денарска сметка: денарите се од банката, валутата од Крсте.
+            [$val, $cf] = $valuta !== 'MKD' ? [$valuta, $c] : ($r->partner_id && $r->fc_amount !== null ? [$r->currency, Money::cents($r->fc_amount)] : [null, 0]);
+            if ($val && in_array($r->account->code[0], ['0', '1', '2'], true)) {
+                $l += ['currency' => $val, 'fc_amount' => Money::db($znak * $cf)];
                 $z = null;
                 if ($r->match_line_id && $r->partner_id) {
-                    $k = $r->partner_id.'|'.$r->account_id;
-                    $sostojba[$k] ??= Devizi::otvoreni($firm, $r->partner_id, $r->account_id, $valuta);
-                    $z = Devizi::zemi($sostojba[$k], $r->match_line_id, $c, $m, $znak);
+                    $k = $r->partner_id.'|'.$r->account_id.'|'.$val;
+                    $sostojba[$k] ??= Devizi::otvoreni($firm, $r->partner_id, $r->account_id, $val);
+                    $z = Devizi::zemi($sostojba[$k], $r->match_line_id, $cf, $m, $znak);
                 }
                 if ($z) {
                     $l = ['debit' => Money::db(max($z['glavno'], 0)), 'credit' => Money::db(max(-$z['glavno'], 0))] + $l;
                     $lines[] = $l;
-                    $opis = trim("Курсна разлика $valuta {$r->doc_number}");
+                    $opis = trim("Курсна разлика $val {$r->doc_number}");
                     foreach ($z['bazen'] as $id => $iznos) {
-                        $lines[] = Devizi::red($r->account_id, $iznos, $opis, ['partner_id' => $r->partner_id, 'doc_number' => $r->doc_number, 'currency' => $valuta, 'fc_amount' => '0.00', 'match_line_id' => $id]);
+                        $lines[] = Devizi::red($r->account_id, $iznos, $opis, ['partner_id' => $r->partner_id, 'doc_number' => $r->doc_number, 'currency' => $val, 'fc_amount' => '0.00', 'match_line_id' => $id]);
                     }
                     if (($d = $znak * $m - $z['glavno'] - array_sum($z['bazen'])) !== 0) {
                         $lines[] = Devizi::red(Devizi::kontoRazlika($firm, $d, (bool) $r->partner?->is_related), $d, $opis);
