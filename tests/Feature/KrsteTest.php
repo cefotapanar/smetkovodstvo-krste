@@ -286,6 +286,25 @@ class KrsteTest extends TestCase
         $this->assertSame(0, ErpRecord::voSostojba('changed')->count());
     }
 
+    public function test_izmenet_artikl_se_javuva_i_nishto_ne_se_menuva_samo(): void
+    {
+        [$f, $u] = $this->povrzana();
+        $this->artikli = [$this->a(1), $this->a(2)];
+        Krste::osvezi($f);
+        Krste::uvezi($f, 'item', 'new', null);
+        Krste::osvezi($f);
+        $this->assertSame(0, ErpRecord::voSostojba('changed')->count());
+
+        $this->artikli[0] = $this->a(1, ['name' => 'Преименуван', 'vat_rate' => 5]);
+        $broj = fn () => collect($this->as($u, $f)->postJson('/api/v1/krste/refresh')->assertOk()->json('kinds'))->firstWhere('key', 'item')['changed'];
+        $this->assertSame(1, $broj());
+        $this->assertSame('Артикл 1', Item::where('erp_item_id', 1)->value('name'));      // само се нуди
+        $this->assertSame(['сменето: назив, ДДВ'], array_column($this->as($u, $f)->getJson('/api/v1/krste/item?status=changed')->assertOk()->json('data'), 'note'));
+        $this->as($u, $f)->postJson('/api/v1/krste/item/import', ['status' => 'changed'])->assertJsonPath('imported', 1);
+        $this->assertSame('Преименуван', Item::where('erp_item_id', 1)->value('name'));
+        $this->assertSame(0, $broj());
+    }
+
     public function test_ist_edb_ne_pravi_vtor_klient(): void
     {
         [$f, $u] = $this->povrzana();

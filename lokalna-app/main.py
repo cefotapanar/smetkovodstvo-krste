@@ -21,7 +21,7 @@ import os
 import sys
 import tkinter as tk
 
-from smetkovodstvo import updater
+from smetkovodstvo import adresa, updater
 from smetkovodstvo.api import ApiClient, ApiError, ClientOutdated, NoConnection
 from smetkovodstvo.config import Config
 from smetkovodstvo.credentials import forget, load, save
@@ -227,6 +227,7 @@ def main() -> int:
 
     report_failed_update()
 
+    adresa.premini(config)
     client = ApiClient(config.url, timeout=config.timeout_seconds)
     message = ""
     zadrzhi = None   # најавата што се задржува кога прозорецот се прави одново (нова тема)

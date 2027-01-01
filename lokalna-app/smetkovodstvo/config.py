@@ -16,7 +16,7 @@ from .paths import CONFIG_FILE
 
 DEFAULTS = {
     "server": {
-        "url": "https://smetkovodstvo.krste.mk",
+        "url": "https://konto.krste.mk",
         # На колку секунди се проверува дали серверот се јавува. Работата е
         # 100% онлајн: без врска апликацијата се заклучува (види README).
         "ping_seconds": "10",

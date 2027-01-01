@@ -14,7 +14,7 @@
  | Клучот е CLEAR_CACHE_KEY од .env и се праќа со POST, НЕ во адресата —
  | адресите остануваат во дневниците на веб-серверот.
  |
- | Употреба: https://smetkovodstvo.krste.mk/sistem.php
+ | Употреба: https://konto.krste.mk/sistem.php
  */
 
 require __DIR__.'/../vendor/autoload.php';

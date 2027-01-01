@@ -6,7 +6,7 @@
  | па новите промени во прегледите понекогаш не се појавуваат.
  |
  | Клучот се чита од .env (CLEAR_CACHE_KEY) — без поставен клуч скриптата одбива.
- | Употреба:  https://smetkovodstvo.krste.mk/clear-cache.php?key=<CLEAR_CACHE_KEY>
+ | Употреба:  https://konto.krste.mk/clear-cache.php?key=<CLEAR_CACHE_KEY>
  */
 
 require __DIR__ . '/../vendor/autoload.php';

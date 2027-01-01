@@ -10,6 +10,6 @@
  */
 return [
     'key'        => env('PROJEKT_KEY'),
-    'remote_url' => env('PROJEKT_REMOTE_URL', 'https://smetkovodstvo.krste.mk'),
+    'remote_url' => env('PROJEKT_REMOTE_URL', 'https://konto.krste.mk'),
     'remote_key' => env('PROJEKT_REMOTE_KEY'),
 ];

@@ -3,7 +3,7 @@
 ; Токенот од најавата НЕ стои овде — тој е во Windows Credential Manager.
 
 [server]
-url = https://smetkovodstvo.krste.mk
+url = https://konto.krste.mk
 ping_seconds = 10
 timeout_seconds = 20
 

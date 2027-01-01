@@ -28,7 +28,7 @@
 
 | | |
 |---|---|
-| Основна адреса | `https://smetkovodstvo.krste.mk/api/v1/` (локално `http://127.0.0.1:8010/api/v1/`) |
+| Основна адреса | `https://konto.krste.mk/api/v1/` (локално `http://127.0.0.1:8010/api/v1/`) |
 | Формат | JSON, `snake_case`, датуми `YYYY-MM-DD`, пари како број со 2 децимали |
 | Најава | `Authorization: Bearer <токен>` (Sanctum, без истек; одземање рачно) |
 | Верзија на апликацијата | `X-App-Version: 1.0.0` — постара од `local_app_min` добива 426 |

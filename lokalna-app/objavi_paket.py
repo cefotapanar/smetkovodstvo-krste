@@ -57,7 +57,7 @@ def _env() -> dict[str, str]:
 def postavki() -> tuple[str, str]:
     import os
     env = _env()
-    url = (os.environ.get("PAKETI_URL") or env.get("PAKETI_URL") or "https://smetkovodstvo.krste.mk").rstrip("/")
+    url = (os.environ.get("PAKETI_URL") or env.get("PAKETI_URL") or "https://konto.krste.mk").rstrip("/")
     kluc = os.environ.get("PAKETI_KLUC") or env.get("PAKETI_KLUC") or ""
     if not kluc:
         raise Greska("Нема PAKETI_KLUC во локалниот .env (серверот го знае само неговиот отпечаток, config/paketi.php).")
