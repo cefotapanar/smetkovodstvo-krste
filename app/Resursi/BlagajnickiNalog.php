@@ -39,7 +39,7 @@ class BlagajnickiNalog extends Resurs
 
     public function filters(Request $r): array
     {
-        $den = date('Y-m-d');
+        $den = now()->toDateString();
 
         return ['cash_desks' => CashDesk::ofFirm()->where('is_active', true)->orderBy('name')->get()->map(function ($d) use ($den) {
             $s = Blagajna::sostojba($d, $den);

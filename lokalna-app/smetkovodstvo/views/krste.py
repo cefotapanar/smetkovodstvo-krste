@@ -18,6 +18,8 @@ from .base import Screen
 from .osnova import iznos
 
 SOSTOJBI = [("new", "Нови"), ("changed", "Сменети"), ("rest", "Без документи"), ("skipped", "Прескокнати"), ("imported", "Преземени")]
+#: Фактура и извод ги нуди „Книжи“ од човек — непотребниот се трга во Крсте, па овие две состојби ги нема.
+SAMO_SHIFRARNICI = ("rest", "skipped")
 
 KOLONI = {
     "customer": [{"key": "name", "text": "Назив", "width": 320}, {"key": "tax_id", "text": "ЕДБ", "width": 130}, {"key": "city", "text": "Град", "width": 130},
@@ -70,7 +72,7 @@ class Screen(Screen):  # noqa: F811
         self.izbrani_k = ttk.Button(self.red, text="Увези избрани", command=self.uvezi_izbrani)
         self.preskokni_k = ttk.Button(self.red, text="", command=self.preskokni)
         if self.pis:
-            for k in (self.site_k, self.izbrani_k, self.preskokni_k):
+            for k in (self.site_k, self.izbrani_k):
                 k.pack(side="left", padx=(0, 6))
         self.vrati_k = ttk.Button(self.red, text="↩ Врати во Крсте", command=self.vrati)
         widgets.opis(self.vrati_k, "Го трга документот од книгите (прокнижениот прво се сторнира) и го отклучува во Крсте.")
@@ -92,9 +94,15 @@ class Screen(Screen):  # noqa: F811
 
     # ── избор ───────────────────────────────────────────────────────────────
 
+    def _shifrarnik(self) -> bool:
+        return self.vid in ("customer", "item")
+
+    def _sostojbi(self) -> list:
+        return [x for x in SOSTOJBI if self._shifrarnik() or x[0] not in SAMO_SHIFRARNICI]
+
     def sostojba(self) -> str:
-        i = self.sost.current()
-        return SOSTOJBI[i][0] if i >= 0 else "new"
+        i, s = self.sost.current(), self._sostojbi()
+        return s[i][0] if 0 <= i < len(s) else "new"
 
     def _broj(self, st: str) -> int:
         return self._k().get(st, 0)
@@ -261,8 +269,9 @@ class Screen(Screen):  # noqa: F811
                 l.pack(fill="x", padx=(8, 4), pady=pady)
                 l.bind("<Button-1>", lambda _e, v=k["key"]: self.izberi_vid(v))
             f.bind("<Button-1>", lambda _e, v=k["key"]: self.izberi_vid(v))
-        i = max(0, self.sost.current())
-        self.sost.configure(values=[f"{t} ({self._broj(st)})" for st, t in SOSTOJBI])
+        s = self._sostojbi()
+        i = min(max(0, self.sost.current()), len(s) - 1)
+        self.sost.configure(values=[f"{t} ({self._broj(st)})" for st, t in s])
         self.sost.current(i)
         t = self.s.get("last_sync_at")
         self.koga.configure(text="Проверено " + datetime.datetime.fromisoformat(t).astimezone().strftime("%d.%m.%Y %H:%M") if t else "Уште не е проверено")
@@ -276,8 +285,12 @@ class Screen(Screen):  # noqa: F811
         n, izb = self._broj(st), len(self.tabela.selected_ids())
         dok, pis = self._lanec(), bool(self._k()) and krste.smee_uvoz(self.window, self._k())
         smee = pis and st in ("new", "changed")
+        if self.pis and self._shifrarnik():
+            self.preskokni_k.pack(side="left", padx=(0, 6), after=self.izbrani_k)
+        else:
+            self.preskokni_k.pack_forget()
         if dok and pis and st == "imported":
-            self.vrati_k.pack(side="left", padx=(0, 6), after=self.preskokni_k)
+            self.vrati_k.pack(side="left", padx=(0, 6), after=self.izbrani_k)
             self.vrati_k.configure(state="normal" if izb else "disabled")
         else:
             self.vrati_k.pack_forget()

@@ -38,6 +38,6 @@ class Blagajni extends Resurs
     public function row(Model $m): array
     {
         return ['id' => $m->id, 'name' => $m->name, 'account_id' => $m->account_id, 'account' => self::konto($m->account), 'cash_limit' => $m->cash_limit === null ? null : (float) $m->cash_limit,
-            'balance' => Money::out(Blagajna::sostojba($m, date('Y-m-d'))), 'is_active' => (bool) $m->is_active];
+            'balance' => Money::out(Blagajna::sostojba($m, now()->toDateString())), 'is_active' => (bool) $m->is_active];
     }
 }

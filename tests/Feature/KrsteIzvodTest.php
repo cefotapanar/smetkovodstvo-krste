@@ -200,11 +200,13 @@ class KrsteIzvodTest extends TestCase
         $this->uvezi()->assertJsonPath('imported', 1);
         $this->assertSame([1, 1, 0], [BankStatement::count(), BankStatementFile::count(), $broj('new')]);
 
-        // Рачно прескокнатиот останува прескокнат.
+        // Извод не се прескокнува; прескокнат од порано пак се нуди.
         $this->api('DELETE', 'r/bank-statements/'.BankStatement::value('id'))->assertOk();
-        $this->api('POST', 'krste/bank_statement/skip', ['ids' => [ErpRecord::where('kind', 'bank_statement')->value('id')], 'skip' => true])->assertOk();
-        $this->api('POST', 'krste/refresh')->assertOk();
-        $this->assertSame([0, 1], [$broj('new'), $broj('skipped')]);
+        $this->api('POST', 'krste/bank_statement/skip', ['ids' => [ErpRecord::where('kind', 'bank_statement')->value('id')], 'skip' => true])->assertStatus(422);
+        ErpRecord::where('kind', 'bank_statement')->update(['skipped_at' => now()]);
+        $this->assertSame([1, 0], [$broj('new'), $broj('skipped')]);
+        $this->uvezi()->assertJsonPath('imported', 1);
+        $this->assertNull(ErpRecord::where('kind', 'bank_statement')->value('skipped_at'));
     }
 
     public function test_lanec_kako_kaj_fakturite(): void

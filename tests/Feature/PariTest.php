@@ -78,6 +78,7 @@ class PariTest extends TestCase
 
     public function test_blagajna(): void
     {
+        $this->travelTo('2026-05-10');      // состојбата е по деловна година: од 01.01.2027 мајската благајна е 0
         $d = CashDesk::where('firm_id', $this->f->id)->value('id');
         $n = ['cash_desk_id' => $d, 'date' => '2026-05-04'];
         $this->api('POST', 'r/cash-vouchers', $n + ['direction' => 'in', 'account_id' => $this->acc($this->f, '900'), 'amount' => 500, 'description' => 'Влог'])->assertCreated()->assertJsonPath('data.number', 1);

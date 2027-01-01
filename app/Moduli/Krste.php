@@ -714,6 +714,11 @@ final class Krste
 
     public static function preskokni(Firm $f, string $vid, array $ids, bool $da): int
     {
+        // Програма до 1.11.0 уште го има копчето и кај фактурите и изводите.
+        if ($da && ! in_array($vid, ErpRecord::SO_PRESKOKNI, true)) {
+            throw ValidationException::withMessages(['ids' => 'Не се прескокнува — ако не треба, тргни го „Книжи“ во Крсте.']);
+        }
+
         return ErpRecord::ofFirm($f)->where('kind', $vid)->whereNull('local_id')->whereIn('id', $ids)->update(['skipped_at' => $da ? now() : null]);
     }
 
@@ -736,7 +741,7 @@ final class Krste
     {
         if (self::ima()) {
             ErpRecord::ofFirm($f)->where('kind', $vid)->where('local_id', $localId)
-                ->update(['local_id' => null, 'imported_hash' => null, 'imported_data' => null, 'imported_at' => null, 'skipped_at' => in_array($vid, ['customer', 'item'], true) ? now() : null]
+                ->update(['local_id' => null, 'imported_hash' => null, 'imported_data' => null, 'imported_at' => null, 'skipped_at' => in_array($vid, ErpRecord::SO_PRESKOKNI, true) ? now() : null]
                     // Во живо избришан сторниран документ таму и понатаму е заклучен.
                     + (self::imaPogled() && self::proben($f) ? ['reversed' => false] : []));
         }

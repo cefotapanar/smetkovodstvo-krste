@@ -31,12 +31,20 @@ class ErpRecord extends Model
 
     public const SOSTOJBI = ['new' => 'Нови', 'changed' => 'Сменети', 'rest' => 'Без документи', 'skipped' => 'Прескокнати', 'imported' => 'Преземени'];
 
+    /**
+     * Само овие може да се прескокнат: нив ги нуди самото постоење, па инаку би се враќале. Фактура и извод ги нуди „Книжи“ од
+     * човек — непотребниот се трга таму; прескокнат тука само се крие и се заборава (барање на Стефан, 0.23.0).
+     */
+    public const SO_PRESKOKNI = ['customer', 'item'];
+
     public function scopeVoSostojba(Builder $q, string $s): Builder
     {
+        $neskrien = fn ($w) => $w->whereNull('skipped_at')->orWhereNotIn('kind', self::SO_PRESKOKNI);
+
         return match ($s) {
-            'new'      => $q->whereNull('local_id')->whereNull('skipped_at')->where('gone', false)->where('offered', true),
-            'rest'     => $q->whereNull('local_id')->whereNull('skipped_at')->where('gone', false)->where('offered', false),
-            'skipped'  => $q->whereNull('local_id')->whereNotNull('skipped_at')->where('gone', false),
+            'new'      => $q->whereNull('local_id')->where($neskrien)->where('gone', false)->where('offered', true),
+            'rest'     => $q->whereNull('local_id')->where($neskrien)->where('gone', false)->where('offered', false),
+            'skipped'  => $q->whereNull('local_id')->whereNotNull('skipped_at')->whereIn('kind', self::SO_PRESKOKNI)->where('gone', false),
             'changed'  => $q->whereNotNull('local_id')->where('gone', false)->where(fn ($w) => $w->whereNull('imported_hash')->orWhereColumn('imported_hash', '!=', 'hash')),
             'imported' => $q->whereNotNull('local_id')->where(fn ($w) => $w->where('gone', true)->orWhereColumn('imported_hash', 'hash')),
         };

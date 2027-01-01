@@ -354,15 +354,15 @@
 | `POST krste/refresh` | `partners.write` | `{ documents? }` (`true` = само документите, брзо) → ги чита списоците одново → како `GET krste`; 422 кога Крсте не одговара |
 | `GET krste/{customer\|item}?status=&q=&page=` | `partners` | `[{ id, external_id, data, note, gone }]`; `per_page` (100, до 500) |
 | `POST krste/{вид}/import` | `partners.write` | `{ status, ids? }` → `{ message, imported, errors: [{ label, message }] }`; без `ids` — сите во таа состојба |
-| `POST krste/{вид}/skip` | `partners.write` | `{ ids, skip }` |
-| `GET krste/sales_invoice` · `POST …/import` · `…/skip` | `inbox` · `inbox.write` | ист облик; увезена фактура чека во `r/inbox`; во ЕРП-от се заклучува дури со `r/inbox/{id}/post` (409 кога е сменета, тргната или Крсте не одговара). Редот во `r/inbox` носи `erp_note` |
+| `POST krste/{customer\|item}/skip` | `partners.write` | `{ ids, skip }`; фактура и извод не се прескокнуваат (422) — се трга „Книжи“ во ЕРП-от |
+| `GET krste/sales_invoice` · `POST …/import` | `inbox` · `inbox.write` | ист облик; увезена фактура чека во `r/inbox`; во ЕРП-от се заклучува дури со `r/inbox/{id}/post` (409 кога е сменета, тргната или Крсте не одговара). Редот во `r/inbox` носи `erp_note` |
 | `GET krste/purchase_invoice` … | `inbox` · `inbox.write` | исто; одбива без број од добавувачот и девизна од домашен добавувач. Курсот е НБРСМ, оној од ЕРП-от е во `data.erp_rate` |
-| `GET krste/bank_statement` · `POST …/import` · `…/skip` | `bank` · `bank.write` | увозот е по 25 (`remaining` = уште колку; повикај пак); без оригинал не влегува; веќе внесен извод само се дополнува. `chain` во `GET krste` = ЕРП-от дава „Книжи“ и за изводи: тогаш книжењето го заклучува таму, а `POST r/bank-statements/{id}/return` го враќа (тука се брише) |
+| `GET krste/bank_statement` · `POST …/import` | `bank` · `bank.write` | увозот е по 25 (`remaining` = уште колку; повикај пак); без оригинал не влегува; веќе внесен извод само се дополнува. `chain` во `GET krste` = ЕРП-от дава „Книжи“ и за изводи: тогаш книжењето го заклучува таму, а `POST r/bank-statements/{id}/return` го враќа (тука се брише) |
 | `POST r/inbox/{id}/arrange` (и `r/invoices-in/…`) | `….write` | „Распореди“: `{tax_date?, rows: [{id, code, account_id?, cost_center_id?, tax_code_id}]}`; износите не се менуваат, кај `С`/`А` шифра ДДВ-то го пресметува серверот. Редот во списокот носи `unset` (колку ставки чекаат) и `foreign`; филтер `origin=domestic\|foreign` |
 | `POST r/inbox/{id}/return` | `inbox.write` | назад во ЕРП-от: прокнижениот се сторнира, таму се отклучува; прокнижен по пробниот период → 409 |
 
 `status`: `new` (со документ во Крсте, или создаден по првото преземање), `changed`, `rest` (без ниеден документ),
-`skipped`, `imported`. Артиклите се ресурс `r/items` (дозвола `partners`): `code`*, `name`*, `unit`, `vat_rate`,
+`skipped`, `imported`; `rest` и `skipped` ги има само кај `customer` и `item`. Артиклите се ресурс `r/items` (дозвола `partners`): `code`*, `name`*, `unit`, `vat_rate`,
 `kind` (`goods`, `product`, `service`), `category`, `barcode`, `is_active`.
 
 ### 3.16 Систем — бекап (само главен администратор)
