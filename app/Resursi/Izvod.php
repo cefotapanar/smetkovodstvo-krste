@@ -78,6 +78,8 @@ class Izvod extends Resurs
 
     public function save(array $data, User $u, ?Model $m): Model
     {
+        $m && $m->status === 'new' && Banka::proveriOriginal($m, $data);
+
         return Banka::save($this->firm(), $u, $data, $m);
     }
 
@@ -106,11 +108,13 @@ class Izvod extends Resurs
     public function full(Model $m): array
     {
         $m->load(['rows.account', 'rows.partner', 'rows.costCenter']);
+        $banka = Banka::odBanka($m) ? Banka::poBanka($m, $m->rows->map(fn ($x) => $x->only(Banka::RED))->values()->all()) : null;
 
-        return $this->row($m) + ['rate_note' => $m->bankAccount->currency === 'MKD' ? null : Kursevi::opis($m->bankAccount->currency, (float) $m->rate, substr((string) $m->date, 0, 10)),
+        // `from_bank` = полињата од банката се само за гледање; `bank_line` = од која ставка на банката е редот.
+        return $this->row($m) + ['from_bank' => Banka::odBanka($m), 'rate_note' => $m->bankAccount->currency === 'MKD' ? null : Kursevi::opis($m->bankAccount->currency, (float) $m->rate, substr((string) $m->date, 0, 10)),
             'expenses' => Trosoci::na($m->firm_id, $m->id)->map(fn ($d) => ['id' => $d->id, 'number' => $d->number, 'description' => $d->description, 'total' => (float) $d->total, 'status' => $d->status, 'note' => Trosoci::cheka($d)])->all(),
-            'original' => BankStatementFile::ima() ? ($m->original ? ['name' => $m->original->name] : null) : null, 'rows' => $m->rows->map(fn ($x) => [
-            'direction' => $x->direction, 'amount' => (float) $x->amount, 'account_id' => $x->account_id, 'account' => self::konto($x->account),
+            'original' => BankStatementFile::ima() ? ($m->original ? ['name' => $m->original->name] : null) : null, 'rows' => $m->rows->values()->map(fn ($x, $i) => [
+            'bank_line' => $banka[$i] ?? null, 'direction' => $x->direction, 'amount' => (float) $x->amount, 'account_id' => $x->account_id, 'account' => self::konto($x->account),
             'partner_id' => $x->partner_id, 'partner' => self::partner($x->partner), 'cost_center_id' => $x->cost_center_id, 'cost_center' => $x->costCenter?->name,
             'doc_number' => $x->doc_number, 'match_line_id' => $x->match_line_id, 'purpose' => $x->purpose, 'code' => $x->code,
             'cp_name' => $x->cp_name, 'cp_account' => $x->cp_account, 'reference' => $x->reference, 'netted' => $x->netted,

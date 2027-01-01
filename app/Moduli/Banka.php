@@ -75,6 +75,90 @@ final class Banka
         });
     }
 
+    /** Од банката (увоз или Крсте), не внесен рачно: датотеката е оригинал и не се менува. */
+    public static function odBanka(BankStatement $s): bool
+    {
+        return $s->source !== 'manual';
+    }
+
+    /**
+     * Што го дала банката останува какво што е: сметката, бројот, датумот, салдата и секоја ставка (износ, насока, страна, опис, шифра).
+     * Ставка смее само да се подели — збирот останува износот од банката.
+     */
+    public static function proveriOriginal(BankStatement $s, array $data): void
+    {
+        if (! self::odBanka($s)) {
+            return;
+        }
+        $isto = ['bank_account_id' => (int) ($data['bank_account_id'] ?? $s->bank_account_id) === (int) $s->bank_account_id, 'number' => trim((string) ($data['number'] ?? $s->number)) === trim((string) $s->number),
+            'date' => substr((string) ($data['date'] ?? $s->date), 0, 10) === substr((string) $s->date, 0, 10), 'opening' => Money::cents($data['opening'] ?? $s->opening) === Money::cents($s->opening),
+            'closing' => Money::cents($data['closing'] ?? $s->closing) === Money::cents($s->closing)];
+        if ($pole = array_search(false, $isto, true)) {
+            throw ValidationException::withMessages([$pole => 'Сметката, бројот, датумот и состојбите се од банката и не се менуваат.']);
+        }
+        if (array_key_exists('rows', $data) && self::poBanka($s, $data['rows'] ?? []) === null) {
+            throw ValidationException::withMessages(['rows' => 'Износот, насоката, страната, описот и шифрата се од банката и не се менуваат. Ставка може само да се подели, со ист збир.']);
+        }
+    }
+
+    /**
+     * Која ставка на банката е секој ред (уплата за три фактури е три реда од иста ставка); null = не се тие ставки.
+     * Задржаната провизија (`netted`) ја нема на изводот, па и тука е без број.
+     *
+     * @return array<int|string, int|null>|null
+     */
+    public static function poBanka(BankStatement $s, iterable $redovi): ?array
+    {
+        $moi = $s->rows->map(fn ($x) => $x->only(self::RED))->all();
+        if (BankStatementFile::ima() && $s->original) {
+            $i = (new Mt940Parser)->parse(self::tekst($s->original->bajti()))[0] ?? null;
+            $od = array_map(self::red(...), $i['entries'] ?? []);
+            // Изменет пред да се заклучи: тогаш мерка е она што стои, инаку не би можел никогаш да се зачува.
+            if (self::raspredeli($od, $moi) !== null) {
+                return self::raspredeli($od, $redovi);
+            }
+        }
+        $od = [];
+        foreach ($moi as $r) {
+            if (! $r['netted']) {
+                $k = self::otisok($r);
+                $od[$k] = isset($od[$k]) ? ['amount' => Money::db(Money::cents($od[$k]['amount']) + Money::cents($r['amount']))] + $od[$k] : $r;
+            }
+        }
+
+        return self::raspredeli(array_values($od), $redovi);
+    }
+
+    private static function otisok(array $r): string
+    {
+        return json_encode([$r['direction'], ...array_map(fn ($k) => trim(preg_replace('/\s+/u', ' ', (string) ($r[$k] ?? ''))), ['purpose', 'code', 'cp_name', 'cp_account', 'reference'])], JSON_UNESCAPED_UNICODE);
+    }
+
+    private static function raspredeli(array $od, iterable $redovi): ?array
+    {
+        $cel = array_map(fn ($r) => Money::cents($r['amount']), $od);
+        $ost = $cel;
+        $kluch = array_map(self::otisok(...), $od);
+        $o = [];
+        foreach ($redovi as $i => $r) {
+            if (! empty($r['netted'])) {
+                $o[$i] = null;
+
+                continue;
+            }
+            $c = Money::cents($r['amount']);
+            $moze = array_filter(array_keys($kluch, self::otisok($r), true), fn ($n) => $ost[$n] >= $c);
+            // Почната ставка прво се довршува; инаку онаа со точно тој износ (две исти провизии во ист ден).
+            usort($moze, fn ($a, $b) => [$ost[$b] < $cel[$b], $ost[$b] === $c] <=> [$ost[$a] < $cel[$a], $ost[$a] === $c] ?: $a <=> $b);
+            if ($moze === []) {
+                return null;
+            }
+            $ost[$o[$i] = $moze[0]] -= $c;
+        }
+
+        return array_filter($ost) ? null : $o;
+    }
+
     private static function nauci(Firm $firm, ?int $partner, ?string $smetka, ?string $ime): void
     {
         $smetka = Smetka::domashna($smetka);

@@ -49,6 +49,10 @@ class Screen(SistemSpisok):
     def red(self, z):
         return {**{k: "" if v is None else v for k, v in z.items()}, "golem": dict(GOLEMINI).get(z["size"], z["size"]), "ddv": "месечно" if z["vat_period"] == "month" else "тримесечно" if z["vat_period"] == "quarter" else z["vat_period"], "aktivna": "да" if z["is_active"] else "не"}
 
+    def _po_zapis(self, res):
+        super()._po_zapis(res)
+        self.window.osvezi_firmi()
+
     def polinja_forma(self, z):
         return [F("name", "Назив", col=8, required=True), F("short_name", "Краток назив", col=4), F("tax_id", "ЕДБ", col=4, required=True), F("reg_no", "ЕМБС", col=4), F("activity_code", "Шифра на дејност", col=4, help="НКД, на пр. 47.91"), F("address", "Адреса", col=12),
                 F("size", "Големина", kind="combo", col=6, values=GOLEMINI, help="Чл. 470 ЗТД — одредува кои обрасци се поднесуваат."), F("vat_period", "ДДВ период", kind="combo", col=6, values=[("quarter", "Тримесечно"), ("month", "Месечно"), ("none", "Не е ДДВ обврзник")]), F("is_active", "Активна", kind="check", col=6)]

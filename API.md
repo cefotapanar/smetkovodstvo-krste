@@ -274,7 +274,7 @@
 | `settlements` | `settlements` | исто | исто |
 | `inbox` | `inbox` | исто (сите видови што чекаат) + `return` · `arrange` | исто |
 | `bank-accounts` | `bank` | — | — |
-| `bank-statements` | `bank` | `preview` · `post` | `import` (`{ content, name }` = оригиналните бајти во base64, или `{ raw }` текст) · `post` (`{ ids }`); износите се во валутата на сметката, `rate_note` кај девизна; изводот мора да е во иста валута со сметката. `original` = чуваната датотека, `GET bank-statements/{id}/original` ја дава. `rows[].netted` = задржано од приливот: пар прилив + одлив со ист износ, надвор од прометот на сметката |
+| `bank-statements` | `bank` | `preview` · `post` | `import` (`{ content, name }` = оригиналните бајти во base64, или `{ raw }` текст) · `post` (`{ ids }`); износите се во валутата на сметката, `rate_note` кај девизна; изводот мора да е во иста валута со сметката. `original` = чуваната датотека, `GET bank-statements/{id}/original` ја дава. `from_bank` = од банката: сметка, `number`, `date`, салда и `direction/amount/purpose/code/cp_name/cp_account/reference` на ставките не се менуваат (422), ставка само се дели со ист збир; `rows[].bank_line` = од која ставка на банката е редот. `rows[].netted` = задржано од приливот: пар прилив + одлив со ист износ, надвор од прометот на сметката |
 | `bank-rules` | `bank` | — | — |
 | `cash-desks` | `cash` | — | — |
 | `cash-vouchers` | `cash` | — | `preview-day` · `post-day` |

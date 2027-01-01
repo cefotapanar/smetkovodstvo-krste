@@ -61,9 +61,16 @@ class MainWindow(tk.Tk):
         server = session.get("server", {})
 
         self.firms = list(session.get("firms") or [])
-        # Последно избраната на овој компјутер; ако веќе ја нема — првата.
+        # Последно избраната на овој компјутер; ако веќе ја нема — НАЈСТАРАТА, не првата по
+        # азбука: на 01.01.2027 додадена пробна фирма („pero dooel“) при следното пуштање се
+        # отвори наместо Унимер. Изборот се запишува веднаш, за нова фирма да не го смени.
         zapamtena = config.zemi("firma", "id")
-        self.firm = next((f for f in self.firms if str(f["id"]) == zapamtena), self.firms[0] if self.firms else {})
+        self.firm = next((f for f in self.firms if str(f["id"]) == zapamtena), min(self.firms, key=lambda f: f["id"], default={}))
+        if self.firm and str(self.firm["id"]) != zapamtena:
+            try:
+                config.zapamti("firma", id=self.firm["id"])
+            except OSError:
+                log.warning("Изборот на фирма не може да се запише во config.ini.")
         client.firm_id = self.firm.get("id")
         # Дозволите се ПО ФИРМА (улогата во неа), не по корисник.
         self.permissions = set(self.firm.get("permissions") or [])
@@ -150,12 +157,6 @@ class MainWindow(tk.Tk):
         program.add_radiobutton(label="Стандард (стариот изглед)", value="svetla", variable=self._tema,
                                 command=self._smeni_tema)
         program.add_separator()
-        if len(self.firms) > 1:
-            self._firma_var = tk.StringVar(value=str(self.firm.get("id")))
-            for f in self.firms:
-                program.add_radiobutton(label=f"🏢  {f['name']}", value=str(f["id"]), variable=self._firma_var,
-                                        command=self._smeni_firma)
-            program.add_separator()
         program.add_command(label="Одјава", command=self._logout)
         program.add_command(label="Излез", command=self._quit)
 
@@ -172,6 +173,34 @@ class MainWindow(tk.Tk):
         help_menu.add_command(label="Отвори дневник (logs)", command=self._open_logs)
         help_menu.add_separator()
         help_menu.add_command(label="За програмата", command=self._about)
+
+        # Последно во најгорната лента, во сите изгледи: во која фирма се работи и премин во друга.
+        self._firma_var = tk.StringVar(value=str(self.firm.get("id")))
+        ime = self.company_name if len(self.company_name) <= 40 else self.company_name[:39] + "…"
+        self._meni_firmi(kaskada(f"Фирма: {ime}  ▾"))
+
+    def _meni_firmi(self, meni: tk.Menu) -> None:
+        """Мени со фирмите; се полни при секое отворање, па штотуку додадената е веќе тука."""
+        def polni() -> None:
+            meni.delete(0, "end")
+            # Неактивна (Систем → Фирми) не се нуди; тековната секогаш, да се гледа каде сме.
+            for f in self.firms:
+                if f.get("is_active", True) or f["id"] == self.firm.get("id"):
+                    meni.add_radiobutton(label=f["name"], value=str(f["id"]), variable=self._firma_var, command=self._smeni_firma)
+            if self.is_super:
+                meni.add_separator()
+                meni.add_command(label="Сите фирми…", command=lambda: self._sistem(nav.po_kluch("s_firmi")))
+        meni.configure(postcommand=polni)
+        polni()
+
+    def osvezi_firmi(self) -> None:
+        """По додадена или сменета фирма: списокот горе, без нова најава."""
+        def po(r) -> None:
+            # Ист речник како во main.py — новиот прозорец (друга фирма, тема) ги чита од него.
+            self.session["firms"] = r.get("firms") or []
+            self.firms = list(self.session["firms"])
+        client = self.client     # нишката не држи прозорец
+        widgets.run_in_thread(self, work=client.me, done=po, fail=lambda _e: None)
 
     def _lenta_meni(self):
         """
@@ -271,8 +300,13 @@ class MainWindow(tk.Tk):
         lenta.pack(fill="x")
         tk.Label(lenta, text="Конто КРСТЕ", bg=N["lenta"], fg=N["tekst"],
                  font=F["podnaslov"]).pack(side="left", padx=(22, 10), pady=7)
-        tk.Label(lenta, text=self.company_name, bg=N["akcent"], fg="#FFFFFF", font=F["bold"],
-                 padx=10, pady=2).pack(side="left")
+        firma = tk.Menubutton(lenta, text=f"{self.company_name}  ▾", bg=N["akcent"], fg="#FFFFFF", font=F["bold"], activebackground=N["akcent"],
+                              activeforeground="#FFFFFF", relief="flat", borderwidth=0, highlightthickness=0, padx=10, pady=2, takefocus=0, cursor="hand2")
+        firma.pack(side="left")
+        meni = tk.Menu(firma, tearoff=0)
+        firma.configure(menu=meni)
+        self._meni_firmi(meni)
+        widgets.opis(firma, "Премин во друга фирма. Отворените екрани се затвораат.")
         self._n_pateka_grupa = tk.Label(lenta, text="", bg=N["lenta"], fg=N["muted"], font=F["meni"])
         self._n_pateka_grupa.pack(side="left", padx=(18, 0))
         self._n_pateka = tk.Label(lenta, text="", bg=N["lenta"], fg=N["tekst"], font=F["meni_bold"])
@@ -1014,11 +1048,12 @@ class MainWindow(tk.Tk):
         nova = self._firma_var.get()
         if nova == str(self.firm.get("id")):
             return
-        ime = next((f["name"] for f in self.firms if str(f["id"]) == nova), "")
-        if not widgets.confirm(self, f"Премини во „{ime}“?\n\nОтворените екрани се затвораат.", "Фирма"):
+        try:
+            self.config_.zapamti("firma", id=nova)
+        except OSError as e:
             self._firma_var.set(str(self.firm.get("id")))
+            widgets.error(self, f"Изборот не може да се запише во config.ini: {e}")
             return
-        self.config_.zapamti("firma", id=nova)
         log.info("Премин во друга фирма (%s).", nova)
         self.nov_izgled = True
         self._close()

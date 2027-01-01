@@ -39,8 +39,10 @@ class Stavki(ttk.Frame):
     """`zbir(редови)` → текст под табелата; `pred_red(ред, self)` — дополнување/проверка, фрла ValueError."""
 
     def __init__(self, master, window, kolone: list[Kolona], *, visina: int = 9, zbir: Callable | None = None,
-                 pred_red: Callable | None = None, kopcinja=(), po_pole: Callable | None = None):
+                 pred_red: Callable | None = None, kopcinja=(), po_pole: Callable | None = None, spoi: Callable | None = None):
         super().__init__(master)
+        #: Ставките се туѓи (од банката): нема нова ни бришење, само дополнување; Del ја спојува поделената — `spoi(индекс)`.
+        self.spoi = spoi
         self.window, self.api, self.kolone = window, window.client, kolone
         self.zbir, self.pred_red, self.po_pole = zbir, pred_red, po_pole
         self.po_promena: Callable | None = None
@@ -115,7 +117,7 @@ class Stavki(ttk.Frame):
         kop.pack(fill="x")
         self._kopce = ttk.Button(kop, text="⏎ Внеси ставка", width=18, command=self.vnesi)
         self._kopce.pack(side="left")
-        for t, c in (("Измени (F2)", self.izmeni), ("Отстрани (Del)", self.otstrani)):
+        for t, c in (("Измени (F2)", self.izmeni), ("Спои (Del)" if self.spoi else "Отстрани (Del)", self.otstrani)):
             ttk.Button(kop, text=t, command=c, style="Opasno.TButton" if t.startswith("Отс") else "TButton").pack(side="left", padx=(6, 0))
         for t, c, op in kopcinja:
             widgets.opis(self._dodaj_kopce(kop, t, c), op) if op else self._dodaj_kopce(kop, t, c)
@@ -216,7 +218,7 @@ class Stavki(ttk.Frame):
 
     def nov_red(self) -> None:
         self._izmena, self._dop = None, {}
-        self._kopce.configure(text="⏎ Внеси ставка")
+        self._kopce.configure(text="⏎ Зачувај ставка" if self.spoi else "⏎ Внеси ставка")
         for k in self.kolone:
             if not k.vnes:
                 continue
@@ -251,7 +253,10 @@ class Stavki(ttk.Frame):
             if k.kind in ("konto", "klient"):
                 red[k.key + "_ime"] = self.vars[k.key].get().strip() if red[k.key] else ""
         prazni = [k for k in self.kolone if k.vnes and k.kind != "combo" and str(red.get(k.key, "")).strip()]
-        if not prazni:
+        if not prazni and self._izmena is None:
+            return False
+        if self.spoi and self._izmena is None:
+            self._poraka("Прво избери ставка и „Измени (F2)“ — нова ставка нема, изводот е од банката.")
             return False
         for k in self.kolone:
             if k.required and k.vnes and k.key not in self._skrieni and not str(red.get(k.key, "")).strip():
@@ -307,6 +312,9 @@ class Stavki(ttk.Frame):
     def otstrani(self) -> None:
         i = self._izbran_red()
         if i is None:
+            return
+        if self.spoi:
+            self.spoi(i)
             return
         self._rows.pop(i)
         self.nov_red()

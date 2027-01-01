@@ -135,4 +135,43 @@ class PariTest extends TestCase
         // Втор пат на ист ден — нема нова разлика.
         $this->api('POST', 'exchange-differences', ['date' => '2026-06-30'])->assertStatus(422);
     }
+
+    public function test_poleto_od_bankata_ne_se_menuva(): void
+    {
+        // Две исти провизии во ист ден (само износот е друг) и уплата што ќе се подели.
+        $mt = str_replace('D120,00NMSC210000000000999//R2', "D20,00NMSC210000000000999//R2\n:86:/BENM/210000000000999/BNAME/НЛБ Банка/PRPD/Провизија/CODE/666\n:61:2605040504D100,00NMSC210000000000999//R2", self::MT);
+        $this->banka();
+        $id = $this->api('POST', 'r/bank-statements/-/import', ['raw' => $mt])->assertOk()->json('created.0');
+        $d = $this->api('GET', "r/bank-statements/$id")->assertJsonPath('data.from_bank', true)->json('data');
+        $this->assertSame([0, 1, 2], array_column($d['rows'], 'bank_line'));
+        $red = fn (array $r) => array_intersect_key($r, array_flip(\App\Moduli\Banka::RED));
+        $telo = fn (array $rows, array $x = []) => $x + array_intersect_key($d, array_flip(['bank_account_id', 'number', 'date', 'opening', 'closing'])) + ['rows' => array_map($red, $rows)];
+        $put = fn (array $t) => $this->api('PUT', "r/bank-statements/$id", $t);
+        [$a, $b, $c] = $d['rows'];
+
+        $put($telo([$a, $b, $c]))->assertOk();
+        $put($telo([$c, $b, $a]))->assertOk();                                          // само друг редослед
+        foreach ([['amount' => 1181], ['direction' => 'out'], ['purpose' => 'друго'], ['cp_name' => 'Друг'], ['cp_account' => null], ['code' => '221'], ['reference' => 'R9']] as $smena) {
+            $put($telo([$smena + $a, $b, $c]))->assertStatus(422)->assertJsonValidationErrors('rows');
+        }
+        $put($telo([$a, $b]))->assertStatus(422);                                       // избришана
+        $put($telo([$a, $b, $c, ['amount' => 5] + $c]))->assertStatus(422);               // додадена
+        $put($telo([$a, ['amount' => 60] + $b, ['amount' => 60] + $c]))->assertStatus(422); // префрлено меѓу две исти провизии
+        foreach (['number' => '6', 'date' => '2026-05-05', 'opening' => 10001, 'closing' => 1] as $k => $v) {
+            $put($telo([$a, $b, $c], [$k => $v]))->assertStatus(422)->assertJsonValidationErrors($k);
+        }
+
+        // Делење: збирот останува, а од бројот на ставката се гледа што може пак да се спои.
+        $r = $put($telo([['amount' => 1000, 'account_id' => $this->acc($this->f, '120'), 'partner_id' => $this->partner($this->f, 'Друг')] + $a, ['amount' => 180] + $a, $b, $c]))->assertOk();
+        $this->assertSame([0, 0, 1, 2], array_column($r->json('data.rows'), 'bank_line'));
+        $put($telo([['amount' => 1000] + $a, ['amount' => 181] + $a, $b, $c]))->assertStatus(422);
+        $put($telo([$a, $b, $c]))->assertOk();                                          // споено назад
+        $this->assertCount(3, \App\Models\BankStatement::find($id)->rows);
+
+        // Без датотека (внесен пред да се чуваат): мерка е она што стои.
+        \App\Models\BankStatementFile::query()->delete();
+        $put($telo([['amount' => 1000] + $a, ['amount' => 180] + $a, $b, $c]))->assertOk();
+        $put($telo([['amount' => 1000] + $a, ['amount' => 170] + $a, $b, $c]))->assertStatus(422);
+        $put($telo([$a, $b, $c]))->assertOk();
+    }
 }
